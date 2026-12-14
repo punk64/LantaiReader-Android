@@ -173,7 +173,7 @@
     '没有匹配的章节': 'No matching chapters',
     '没有可复制的内容': 'Nothing to copy',
     '没有可打开的书': 'No book to open',
-    '没有找到「': 'Not found: "',
+    '没有找到「': 'Not found: ',
     '没有这个书库的阅读权限': 'No access to this library',
     '浏览器拒绝了全屏请求': 'Browser denied fullscreen',
     '点按翻页': 'Tap to turn',

@@ -878,6 +878,10 @@ object StrEn {
         tpl("{n} 条 · 断网时暂存本机", "{n} queued · saved locally while offline")
         tpl("已读 {n}/{n} · 在读 {n}", "{n}/{n} read · {n} in progress")
         tpl("页图 HTTP {n} · {n} B", "Page image HTTP {n} · {n} B")
+        put("页不存在 {0}", "Page not found: {0}")
+        put("{0} 册 · {1}", "{0} vol. · {1}")
+        put("EPUB 内没有 {0}", "EPUB is missing {0}")
+        put("系统语音", "System voice")
     }
 
     init {

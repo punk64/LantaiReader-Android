@@ -601,7 +601,7 @@ fun StatsScreen() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(11.dp)
                         ) {
-                            SyncIconBox("会")
+                            SyncIconBox(t("会"))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(t("离线会话待补报"), fontSize = 12.5f.sp, color = C.tx, modifier = Modifier.fillMaxWidth())
                                 Text(
@@ -618,7 +618,7 @@ fun StatsScreen() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(11.dp)
                         ) {
-                            SyncIconBox("进")
+                            SyncIconBox(t("进"))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(t("进度补报"), fontSize = 12.5f.sp, color = C.tx, modifier = Modifier.fillMaxWidth())
                                 Text(
@@ -635,7 +635,7 @@ fun StatsScreen() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(11.dp)
                         ) {
-                            SyncIconBox("幂")
+                            SyncIconBox(t("幂"))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(t("幂等去重"), fontSize = 12.5f.sp, color = C.tx, modifier = Modifier.fillMaxWidth())
                                 Text(

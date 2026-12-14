@@ -5,6 +5,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.lantai.reader.LtApp
 import com.lantai.reader.common.J
+import com.lantai.reader.common.t
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -78,7 +79,7 @@ object TtsService {
         } catch (e: Throwable) {
         }
         if (list.isEmpty()) {
-            list.add("zh-CN" to "系统语音")
+            list.add("zh-CN" to t("系统语音"))
         }
         toneList = list
         if (tone >= toneList.size) tone = 0

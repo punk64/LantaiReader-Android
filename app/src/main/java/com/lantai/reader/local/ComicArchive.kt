@@ -2,6 +2,7 @@ package com.lantai.reader.local
 
 import com.github.junrar.Archive
 import com.lantai.reader.common.t
+import com.lantai.reader.common.tf
 import org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
 import java.io.File
@@ -17,7 +18,7 @@ private class ZipArchiveReader(path: String) : ArchiveReader {
     private val zip = ZipFile(File(path))
 
     override fun read(name: String): ByteArray = synchronized(zip) {
-        val entry = zip.getEntry(name) ?: throw IllegalStateException("页不存在 $name")
+        val entry = zip.getEntry(name) ?: throw IllegalStateException(tf("页不存在 {0}", listOf(name)))
         zip.getInputStream(entry).use { it.readBytes() }
     }
 
@@ -34,7 +35,7 @@ private class RarArchiveReader(path: String) : ArchiveReader {
 
     override fun read(name: String): ByteArray = synchronized(archive) {
         val header = archive.fileHeaders.firstOrNull { it.fileName == name && !it.isDirectory }
-            ?: throw IllegalStateException("页不存在 $name")
+            ?: throw IllegalStateException(tf("页不存在 {0}", listOf(name)))
         archive.getInputStream(header).use { it.readBytes() }
     }
 
@@ -59,7 +60,7 @@ private class SevenArchiveReader(path: String) : ArchiveReader {
     }
 
     override fun read(name: String): ByteArray = synchronized(file) {
-        val target = index[name] ?: throw IllegalStateException("页不存在 $name")
+        val target = index[name] ?: throw IllegalStateException(tf("页不存在 {0}", listOf(name)))
         file.getInputStream(target).use { it.readBytes() }
     }
 
@@ -106,7 +107,7 @@ object ComicArchive {
 
     fun open(path: String, name: String, size: Long): ArchiveBook {
         if (!isArchive(name)) {
-            throw IllegalStateException("不支持的压缩包格式：${extensionOf(name).uppercase()}")
+            throw IllegalStateException(tf("不支持的压缩包格式：{0}", listOf(extensionOf(name).uppercase())))
         }
         val bytes = if (size > 0) size else LocalFiles.statSize(path)
         val key = "${bytes.toString(36)}${hashOf(path)}"

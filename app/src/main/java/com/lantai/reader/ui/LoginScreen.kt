@@ -21,9 +21,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import com.lantai.reader.R
 import com.lantai.reader.common.Dp2
 import com.lantai.reader.common.Glyph
+import com.lantai.reader.common.Lang
 import com.lantai.reader.common.Tm
 import com.lantai.reader.common.t
 import com.lantai.reader.model.Prefs
@@ -61,6 +65,7 @@ fun LoginScreen() {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var candidates by remember { mutableStateOf<List<ServerProfile>>(emptyList()) }
+    var langOpen by remember { mutableStateOf(false) }
 
     remember(Unit) {
         ServerProfiles.load()
@@ -113,6 +118,36 @@ fun LoginScreen() {
             .imePadding(),
         contentAlignment = Alignment.Center
     ) {
+        key(Store.uiTick) {
+            Box(Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 20.dp)) {
+                Text(
+                    Lang.label(),
+                    fontSize = 11.sp,
+                    color = C.tx3,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(C.bg2)
+                        .border(1.dp, C.line, RoundedCornerShape(8.dp))
+                        .clickable { langOpen = true }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+                DropdownMenu(
+                    expanded = langOpen,
+                    onDismissRequest = { langOpen = false }
+                ) {
+                    listOf("zh" to "简体中文", "en" to "English", "ja" to "日本語").forEach { item ->
+                        DropdownMenuItem(
+                            text = { Text(item.second, fontSize = 13.sp, color = C.tx) },
+                            onClick = {
+                                langOpen = false
+                                Lang.apply(item.first)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
         Column(
             Modifier
                 .fillMaxWidth()

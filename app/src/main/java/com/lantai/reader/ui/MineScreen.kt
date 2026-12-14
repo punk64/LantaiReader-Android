@@ -462,7 +462,7 @@ private fun RepoEditor(ctl: MineCtl, onDone: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             )
             if (ctl.repoDraft.isEmpty()) {
-                Text("owner/repo 或 https://…", fontSize = 12.sp, color = C.tx4)
+                Text(t("owner/repo 或 https://…"), fontSize = 12.sp, color = C.tx4)
             }
         }
         Text(

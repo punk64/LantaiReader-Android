@@ -1,5 +1,7 @@
 package com.lantai.reader.local
 
+import com.lantai.reader.common.t
+import com.lantai.reader.common.tf
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -28,7 +30,7 @@ class ZipBook private constructor(private val zip: ZipFile) {
 
     fun read(name: String): ByteArray {
         val entry = list().firstOrNull { it.name == name }
-            ?: throw IllegalStateException("EPUB 内没有 $name")
+            ?: throw IllegalStateException(tf("EPUB 内没有 {0}", listOf(name)))
         return zip.getInputStream(entry).use { it.readBytes() }
     }
 
@@ -48,7 +50,7 @@ class ZipBook private constructor(private val zip: ZipFile) {
         fun open(path: String): ZipBook {
             val file = File(path)
             if (!file.exists() || file.length() < 22) {
-                throw IllegalStateException("不是有效的 EPUB 压缩包")
+                throw IllegalStateException(t("不是有效的 EPUB 压缩包"))
             }
             return ZipBook(ZipFile(file))
         }

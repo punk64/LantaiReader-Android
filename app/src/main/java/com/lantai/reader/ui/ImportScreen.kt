@@ -384,7 +384,7 @@ fun ImportScreen() {
 
             GroupHead(
                 title = t("已导入"),
-                meta = if (books.isNotEmpty()) "${books.size} 册 · ${F.bytes(usedBytes())}" else t("暂无"),
+                meta = if (books.isNotEmpty()) tf("{0} 册 · {1}", listOf("${books.size}", F.bytes(usedBytes()))) else t("暂无"),
                 action = if (books.isNotEmpty()) t("清理全部") else "",
                 onAction = { if (books.isNotEmpty()) purging = true }
             )
