@@ -955,16 +955,16 @@ private class LibraryCtl(val scope: CoroutineScope) {
     }
 
     fun openAny(book: BookItem) {
-        if (!book.id.startsWith("local:")) {
-            openDetail(book)
+        if (book.id.startsWith("local:")) {
+            val meta = metaOf(book.id) ?: return
+            if (Store.localMissing.contains(meta.id)) {
+                toast(t("文件已缺失，请重新导入"))
+                return
+            }
+            openDetail(localAsBook(meta))
             return
         }
-        val meta = metaOf(book.id) ?: return
-        if (Store.localMissing.contains(meta.id)) {
-            toast(t("文件已缺失，请重新导入"))
-            return
-        }
-        scope.launch { openLocal(LocalBook(name = meta.name, uri = meta.uri, size = meta.sizeBytes)) }
+        openDetail(book)
     }
 
     fun activeFilters(): Boolean {

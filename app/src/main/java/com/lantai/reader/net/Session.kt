@@ -69,9 +69,18 @@ class LtSession {
         return decodeText(res.bytes)
     }
 
-    suspend fun fetch(path: String, accept: String = "*/*", readTimeout: Int = 20000): SessionResponse {
+    suspend fun fetch(
+        path: String,
+        accept: String = "*/*",
+        readTimeout: Int = 20000,
+        incognito: Boolean = false
+    ): SessionResponse {
         if (!ready()) throw IllegalStateException(t("尚未登录"))
-        val r = send(origin, "GET", path, mutableMapOf("Cookie" to cookie, "Accept" to accept), null, readTimeout)
+        val r = send(
+            origin, "GET", path,
+            mutableMapOf("Cookie" to cookie, "Accept" to accept),
+            null, readTimeout, incognito
+        )
         return SessionResponse(r.status, r.contentType, r.bytes)
     }
 
@@ -79,27 +88,27 @@ class LtSession {
         return decodeText(fetch(path, accept).bytes)
     }
 
-    suspend fun request(method: String, path: String, body: String?): SessionResponse {
+    suspend fun request(method: String, path: String, body: String?, incognito: Boolean = false): SessionResponse {
         if (!ready()) throw IllegalStateException(t("尚未登录"))
         val headers = mutableMapOf("Cookie" to cookie, "Accept" to "application/json")
-        val r = send(origin, method.uppercase(), path, headers, body, 20000)
+        val r = send(origin, method.uppercase(), path, headers, body, 20000, incognito)
         return SessionResponse(r.status, r.contentType, r.bytes)
     }
 
-    suspend fun verbs(method: String, path: String, body: String?): SessionResponse {
-        return request(method, path, body)
+    suspend fun verbs(method: String, path: String, body: String?, incognito: Boolean = false): SessionResponse {
+        return request(method, path, body, incognito)
     }
 
     suspend fun postJson(path: String, body: String): SessionResponse {
         return request("POST", path, body)
     }
 
-    suspend fun sendJson(method: String, path: String, body: String?): Int {
+    suspend fun sendJson(method: String, path: String, body: String?, incognito: Boolean = false): Int {
         if (!ready()) throw IllegalStateException(t("尚未登录"))
         val target = if (path.startsWith("/")) path else "/$path"
         val payload = if (body == null || body.isEmpty() || body == "null") null else body
         val headers = mutableMapOf("Cookie" to cookie, "Accept" to "application/json")
-        val r = send(origin, method.uppercase(), target, headers, payload, 20000)
+        val r = send(origin, method.uppercase(), target, headers, payload, 20000, incognito)
         return r.status
     }
 
@@ -116,8 +125,12 @@ class LtSession {
         path: String,
         headers: MutableMap<String, String>,
         body: String?,
-        readTimeout: Int
+        readTimeout: Int,
+        incognito: Boolean = false
     ): Raw {
+        if (incognito) {
+            headers["X-Lantai-Incognito"] = "1"
+        }
         val target = if (path.startsWith("http")) path else base + path
         try {
             return sendOnce(target, method, headers, body, readTimeout)

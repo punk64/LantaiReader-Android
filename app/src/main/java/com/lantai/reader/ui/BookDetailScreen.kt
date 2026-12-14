@@ -60,6 +60,9 @@ import com.lantai.reader.model.BookItem
 import com.lantai.reader.model.BookStat
 import com.lantai.reader.model.ChapterItem
 import com.lantai.reader.model.MEDIA_ERROR
+import com.lantai.reader.model.STATE_READ
+import com.lantai.reader.model.STATE_READING
+import com.lantai.reader.model.STATE_UNREAD
 import com.lantai.reader.model.ReadListRef
 import com.lantai.reader.model.ReadingStats
 import com.lantai.reader.model.Store
@@ -76,7 +79,15 @@ import com.lantai.reader.ui.comp.Mono
 import com.lantai.reader.ui.comp.ProgressBar
 import com.lantai.reader.ui.comp.ScreenHead
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.lantai.reader.local.ComicArchive
+import com.lantai.reader.local.LocalBookSource
+import com.lantai.reader.local.LocalLibrary
+import com.lantai.reader.local.localKindOf
+import com.lantai.reader.model.LocalMeta
+import org.json.JSONObject
 import java.util.Locale
 
 private fun charsLabel(count: Int): String {
@@ -107,6 +118,7 @@ private class DetailCtl(val scope: CoroutineScope) {
     var cached by mutableStateOf(false)
     var sizeOpen by mutableStateOf(false)
     var sizeText by mutableStateOf("")
+    var localKind by mutableStateOf("")
     private var tocPinned = false
 
     fun boot() {
@@ -120,6 +132,10 @@ private class DetailCtl(val scope: CoroutineScope) {
         if (book.id.isEmpty()) {
             loading = false
             error = t("未选择书籍")
+            return
+        }
+        if (book.id.startsWith("local:")) {
+            loadLocal(book.id)
             return
         }
         if (Store.offline) {
@@ -144,6 +160,138 @@ private class DetailCtl(val scope: CoroutineScope) {
                 e.message ?: t("读取失败")
             }
         }
+    }
+
+    private suspend fun loadLocal(id: String) {
+        val meta = LocalBookSource.metaOf(id)
+        if (meta == null) {
+            loading = false
+            error = t("这本书还没有完成解析")
+            return
+        }
+        book = localAsBook(meta)
+        localKind = if (meta.kind.isNotEmpty()) meta.kind else localKindOf(meta.name)
+        cached = true
+        error = ""
+        if (localKind == "comic") {
+            tocMode = "grid"
+            chapters = withContext(Dispatchers.IO) { comicChapters(meta) }
+        } else if (localKind == "pdf") {
+            tocMode = "grid"
+            chapters = pageChapters(meta.pages)
+        } else {
+            tocMode = "list"
+            chapters = withContext(Dispatchers.IO) { localChapters(id) }
+            if (chapters.isEmpty()) {
+                tocMode = "grid"
+                chapters = pageChapters(meta.pages)
+            }
+        }
+        chapterTotal = chapters.size
+        if (localKind == "comic" && book.pages <= 0 && chapters.isNotEmpty()) {
+            book = book.copy(pages = chapters.size)
+        }
+        loading = false
+    }
+
+    private fun comicChapters(meta: LocalMeta): List<ChapterItem> {
+        if (meta.pages > 0) return pageChapters(meta.pages)
+        return try {
+            val opened = ComicArchive.open(LocalLibrary.toPath(meta.uri), meta.name, meta.sizeBytes)
+            pageChapters(opened.size())
+        } catch (e: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun localChapters(id: String): List<ChapterItem> {
+        return try {
+            val rows = JSONObject(LocalBookSource.outline(id)).optJSONArray("entries")
+            if (rows == null) return emptyList()
+            (0 until rows.length()).mapNotNull { index ->
+                val row = rows.optJSONObject(index) ?: return@mapNotNull null
+                ChapterItem(n = row.optInt("n"), title = row.optString("title"), chars = row.optInt("chars"))
+            }
+        } catch (e: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun pageChapters(total: Int): List<ChapterItem> =
+        (1..total).map { ChapterItem(n = it, title = t("第 $it 页")) }
+
+    private fun localAsBook(meta: LocalMeta): BookItem {
+        val completed = meta.pages > 0 && meta.chapter >= meta.pages
+        return BookItem(
+            id = meta.id,
+            title = if (meta.title.isNotEmpty()) meta.title else meta.name,
+            seriesTitle = meta.series,
+            profile = meta.profile,
+            pages = meta.pages,
+            sizeBytes = meta.sizeBytes,
+            size = if (meta.sizeBytes > 0) F.bytes(meta.sizeBytes) else "",
+            authors = meta.author,
+            publisher = meta.publisher,
+            releaseDate = meta.date,
+            fileName = meta.name,
+            filePath = meta.uri,
+            readPage = meta.chapter,
+            readCompleted = completed,
+            readState = when {
+                completed -> STATE_READ
+                meta.chapter > 0 -> STATE_READING
+                else -> STATE_UNREAD
+            }
+        )
+    }
+
+    fun isLocal(): Boolean = book.id.startsWith("local:")
+
+    fun isReaderBook(): Boolean = if (isLocal()) localKind != "comic" else isEbook(book.profile)
+
+    fun hasToc(): Boolean = if (isLocal()) false else isEbook(book.profile)
+
+    fun enterLocal(target: Int, incognito: Boolean) {
+        val meta = LocalBookSource.metaOf(book.id)
+        if (meta == null) {
+            Tip.show(t("这本书还没有完成解析"))
+            return
+        }
+        if (Store.localMissing.contains(meta.id)) {
+            Tip.show(t("文件已缺失，请重新导入"))
+            return
+        }
+        if (ComicArchive.isReadable(meta.name)) {
+            scope.launch {
+                try {
+                    val opened = withContext(Dispatchers.IO) {
+                        ComicArchive.open(LocalLibrary.toPath(meta.uri), meta.name, meta.sizeBytes)
+                    }
+                    Store.localArchive = opened
+                    Store.localArchiveId = meta.id
+                    Store.localArchivePage = target
+                    Store.readerBookId = ""
+                    Store.readerIncognito = incognito
+                    Nav.push("comic")
+                } catch (e: Throwable) {
+                    Tip.show(t("打开失败：${e.message ?: ""}"))
+                }
+            }
+            return
+        }
+        val blocked = LocalBookSource.preflight(meta.id)
+        if (blocked.isNotEmpty()) {
+            Tip.show(t(blocked))
+            return
+        }
+        Store.localArchive = null
+        Store.localArchiveId = ""
+        Store.localArchivePage = 1
+        Store.readerBookId = meta.id
+        Store.readerTitle = if (meta.title.isNotEmpty()) meta.title else meta.name
+        Store.readerChapter = maxOf(1, target)
+        Store.readerIncognito = incognito
+        Nav.push("reader")
     }
 
     private suspend fun loadSide(id: String) {
@@ -249,15 +397,23 @@ private class DetailCtl(val scope: CoroutineScope) {
         Store.readerBookId = book.id
         Store.readerTitle = book.title
         Store.readerChapter = maxOf(1, page())
-        Nav.push(if (isEbook(book.profile)) "reader" else "comic")
+        Nav.push(if (isReaderBook()) "reader" else "comic")
     }
 
     fun openReader(incognito: Boolean) {
+        if (isLocal()) {
+            enterLocal(maxOf(1, page()), incognito)
+            return
+        }
         Store.readerIncognito = incognito
         enterReader()
     }
 
     fun openChapter(target: Int) {
+        if (isLocal()) {
+            enterLocal(target, false)
+            return
+        }
         Store.readerIncognito = false
         Store.localArchive = null
         Store.localArchiveId = ""
@@ -276,13 +432,13 @@ private class DetailCtl(val scope: CoroutineScope) {
 
     fun pagesLabel(): String {
         val pages = if (book.pages > 0) t("${book.pages} 页") else "—"
-        if (isEbook(book.profile) && chapterTotal > 0) return t("$pages / $chapterTotal 章")
+        if (hasToc() && chapterTotal > 0) return t("$pages / $chapterTotal 章")
         return pages
     }
 
     fun progressLine(): String {
         val pages = if (book.pages > 0) t("${book.pages} 页") else ""
-        if (isEbook(book.profile) && chapterTotal > 0) {
+        if (hasToc() && chapterTotal > 0) {
             return tf("{0} · {1} · {2} 章", listOf(readStateLabel(), pages, "$chapterTotal"))
         }
         if (book.readDate.isNotEmpty()) {
@@ -676,7 +832,7 @@ fun BookDetailScreen() {
                     if (ctl.book.summary.isNotEmpty()) SummaryBox(ctl)
                     if (ctl.showInfo) FullInfo(ctl)
                     Dock(ctl, marks)
-                    if (!Store.offline) {
+                    if (!Store.offline || ctl.isLocal()) {
                         StatCard(ctl, marks)
                         TocSection(ctl) { sizeMenu = true }
                     }
@@ -790,7 +946,7 @@ private fun Head(ctl: DetailCtl, marks: Int) {
                 InfoCell(t("格式"), profileLabel(ctl.book.profile, ctl.book.mediaStatus))
             }
             Row(Modifier.fillMaxWidth().padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                InfoCell(if (isEbook(ctl.book.profile)) t("页数 / 章节") else t("页数"), ctl.pagesLabel())
+                InfoCell(if (ctl.hasToc()) t("页数 / 章节") else t("页数"), ctl.pagesLabel())
                 InfoCell(t("出版"), F.day(ctl.book.releaseDate))
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -800,7 +956,7 @@ private fun Head(ctl: DetailCtl, marks: Int) {
                     active = ctl.showInfo,
                     chevron = if (ctl.showInfo) "up" else "down"
                 ) { ctl.showInfo = !ctl.showInfo }
-                if (!Store.offline) {
+                if (!Store.offline && !ctl.isLocal()) {
                     ChipOp(
                         glyph = "readlist",
                         label = ctl.listLabel(),
@@ -892,7 +1048,7 @@ private fun Dock(ctl: DetailCtl, marks: Int) {
             }
         }
 
-        if (!Store.offline) {
+        if (!Store.offline && !ctl.isLocal()) {
             Row(Modifier.fillMaxWidth().padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ActCell("check", t("标记已读"), false, ctl.book.readCompleted) { ctl.mark(true) }
                 ActCell("close", t("标记未读"), false, !ctl.done() && ctl.page() <= 0) { ctl.mark(false) }
@@ -990,7 +1146,7 @@ private fun TocSection(ctl: DetailCtl, onSizeMenu: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            if (isEbook(ctl.book.profile)) t("章节列表") else t("页"),
+            if (ctl.hasToc()) t("章节列表") else t("页"),
             fontSize = 16.sp,
             fontFamily = Disp,
             letterSpacing = 1.sp,
@@ -998,7 +1154,7 @@ private fun TocSection(ctl: DetailCtl, onSizeMenu: () -> Unit) {
         )
         Text("${ctl.chapterTotal}", fontSize = 10.sp, fontFamily = Mono, color = C.tx4)
         Spacer(Modifier.weight(1f))
-        if (isEbook(ctl.book.profile)) {
+        if (ctl.hasToc()) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 ModeBtn("list", ctl.tocMode == "list") { ctl.switchMode("list") }
                 ModeBtn("grid", ctl.tocMode == "grid") { ctl.switchMode("grid") }
@@ -1053,7 +1209,7 @@ private fun TocSection(ctl: DetailCtl, onSizeMenu: () -> Unit) {
                 shown.forEach { item ->
                     TocRowItem(
                         title = item.title,
-                        meta = if (isEbook(ctl.book.profile)) charsLabel(item.chars) else "",
+                        meta = if (ctl.hasToc()) charsLabel(item.chars) else "",
                         current = item.n == ctl.page()
                     ) { ctl.openChapter(item.n) }
                 }

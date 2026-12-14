@@ -6,11 +6,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import com.lantai.reader.common.Tm
 import com.lantai.reader.common.t
 import com.lantai.reader.reader.ReaderHost
 import com.lantai.reader.model.Store
+import com.lantai.reader.net.readingTracker
+import kotlinx.coroutines.launch
 
 private const val FLUSH_JS =
     "(function(){var e=window.EbookReader;if(e&&e.flush){e.flush();}})()"
@@ -21,6 +24,7 @@ private const val BACK_JS =
 @Composable
 fun ReaderScreen() {
     val C = Tm.pal
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         try {
@@ -29,6 +33,9 @@ fun ReaderScreen() {
             if (id.isEmpty()) {
                 Nav.pop()
                 return@LaunchedEffect
+            }
+            if (!id.startsWith("local:")) {
+                readingTracker.start(id, 0, Store.readerIncognito)
             }
             Store.backHook = {
                 if (!ReaderHost.busy) {
@@ -58,6 +65,7 @@ fun ReaderScreen() {
             Store.readerExitHook = null
             ReaderHost.visible = false
             Store.readerIncognito = false
+            scope.launch { readingTracker.stop() }
         }
     }
 

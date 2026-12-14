@@ -453,6 +453,8 @@ object StrEn {
         put("检查中…", "Checking…")
         put("检查失败", "Check failed")
         put("检查更新", "Check for updates")
+        put("客户端 Release", "Client Release")
+        put("服务端 Release", "Server Release")
         put("检查网络或登录状态后重试", "Check the network or sign-in state, then retry")
         put("检测中…", "Checking…")
         put("检测失效", "Check removed")

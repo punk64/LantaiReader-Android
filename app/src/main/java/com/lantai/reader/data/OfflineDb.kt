@@ -51,6 +51,7 @@ data class OutboxRow(
     val method: String = "",
     val path: String = "",
     val body: String = "",
+    val incognito: Boolean = false,
     val at: Long = 0L
 )
 
@@ -89,6 +90,7 @@ private const val CREATE_OUTBOX = """CREATE TABLE IF NOT EXISTS PROGRESS_OUTBOX 
   method TEXT,
   path TEXT,
   body TEXT,
+  incognito INTEGER DEFAULT 0,
   at INTEGER
 )"""
 
@@ -188,6 +190,7 @@ class OfflineDb {
     private fun migrate() {
         val d = db() ?: return
         addLocalColumns(d)
+        addOutboxColumns(d)
         val owner = server.replace("'", "''")
         val job = columnsOf(d, "JOB")
         val book = columnsOf(d, "OFFLINE_BOOK")
@@ -220,6 +223,15 @@ class OfflineDb {
         try {
             if (!columns.contains("chapter")) d.execSQL("ALTER TABLE LOCAL_BOOK ADD COLUMN chapter INTEGER DEFAULT 0")
             if (!columns.contains("progress")) d.execSQL("ALTER TABLE LOCAL_BOOK ADD COLUMN progress REAL DEFAULT 0")
+        } catch (e: Throwable) {
+        }
+    }
+
+    private fun addOutboxColumns(d: SQLiteDatabase) {
+        val columns = columnsOf(d, "PROGRESS_OUTBOX")
+        if (columns.isEmpty()) return
+        try {
+            if (!columns.contains("incognito")) d.execSQL("ALTER TABLE PROGRESS_OUTBOX ADD COLUMN incognito INTEGER DEFAULT 0")
         } catch (e: Throwable) {
         }
     }
@@ -346,13 +358,14 @@ class OfflineDb {
         }
     }
 
-    suspend fun queue(method: String, path: String, body: String) = withContext(Dispatchers.IO) {
+    suspend fun queue(method: String, path: String, body: String, incognito: Boolean = false) = withContext(Dispatchers.IO) {
         val d = db() ?: return@withContext
         val v = ContentValues()
         v.put("server", server)
         v.put("method", method)
         v.put("path", path)
         v.put("body", body)
+        v.put("incognito", if (incognito) 1 else 0)
         v.put("at", System.currentTimeMillis())
         try {
             d.insert("PROGRESS_OUTBOX", null, v)
@@ -370,12 +383,19 @@ class OfflineDb {
         val tail = if (limit > 0) " LIMIT $limit" else ""
         try {
             d.rawQuery(
-                "SELECT id,method,path,body,at FROM PROGRESS_OUTBOX WHERE server=? ORDER BY id ASC$tail",
+                "SELECT id,method,path,body,incognito,at FROM PROGRESS_OUTBOX WHERE server=? ORDER BY id ASC$tail",
                 arrayOf(server)
             ).use { c ->
                 while (c.moveToNext()) {
                     out.add(
-                        OutboxRow(c.getLong(0), c.getString(1) ?: "", c.getString(2) ?: "", c.getString(3) ?: "", c.getLong(4))
+                        OutboxRow(
+                            c.getLong(0),
+                            c.getString(1) ?: "",
+                            c.getString(2) ?: "",
+                            c.getString(3) ?: "",
+                            c.getInt(4) == 1,
+                            c.getLong(5)
+                        )
                     )
                 }
             }

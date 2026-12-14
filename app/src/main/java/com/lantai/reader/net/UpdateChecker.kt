@@ -19,6 +19,8 @@ data class UpdateResult(
 
 object UpdateChecker {
     const val fallback: String = "punk64/LantaiReader-Android"
+    const val clientReleases: String = "https://github.com/punk64/LantaiReader-Android/releases"
+    const val serverReleases: String = "https://github.com/punk64/Lantai/releases"
 
     fun source(): String {
         val saved = Prefs.read(PrefKeys.repo).trim()

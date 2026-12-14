@@ -602,6 +602,7 @@ fun MineScreen(onOpenTab: (Int) -> Unit = {}) {
     var logoutOpen by remember { mutableStateOf(false) }
     var updateOpen by remember { mutableStateOf<UpdateResult?>(null) }
     val version = BuildConfig.VERSION_NAME
+    val browserContext = LocalContext.current
 
     val themeKey = Tm.mode
     val offlineKey = Store.offline
@@ -741,6 +742,26 @@ fun MineScreen(onOpenTab: (Int) -> Unit = {}) {
                     sub = t("版本信息与分发说明"),
                     right = version,
                     onTap = { aboutOpen = true }
+                )
+                NavRow(
+                    glyph = "ext",
+                    title = t("客户端 Release"),
+                    sub = UpdateChecker.clientReleases,
+                    onTap = {
+                        browserContext.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(UpdateChecker.clientReleases))
+                        )
+                    }
+                )
+                NavRow(
+                    glyph = "server",
+                    title = t("服务端 Release"),
+                    sub = UpdateChecker.serverReleases,
+                    onTap = {
+                        browserContext.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(UpdateChecker.serverReleases))
+                        )
+                    }
                 )
                 if (!offlineKey) {
                     NavRow(

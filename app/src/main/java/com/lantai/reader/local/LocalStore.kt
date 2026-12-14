@@ -98,6 +98,8 @@ object LocalStore {
     }
 
     private fun release(meta: LocalMeta) {
+        LocalBookSource.dropPages(meta.id)
+        LocalBookSource.forget(meta.id)
         val filesRoot = LocalMetas.filesRoot()
         LocalMetas.forget(meta.id)
         LocalFiles.removeFile(LocalMetas.coverOf(meta.uri))
@@ -106,6 +108,7 @@ object LocalStore {
     }
 
     suspend fun clear() {
+        LocalBookSource.releaseAll()
         offlineDb.clearLocals()
         Prefs.write(KEY_ROOT, "")
     }

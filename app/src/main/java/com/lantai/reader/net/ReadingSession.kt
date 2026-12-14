@@ -61,6 +61,7 @@ class ReadingSession {
     private var online = true
     private var flushing = false
     private var armed = false
+    private var incognito = false
 
     private val tick = object : Runnable {
         override fun run() {
@@ -87,8 +88,9 @@ class ReadingSession {
     fun active(): Boolean = clientId.isNotEmpty()
 
     suspend fun start(book: String, page: Int, incognito: Boolean) {
-        if (incognito || book.isEmpty() || deviceId.isEmpty()) return
+        if (book.isEmpty() || deviceId.isEmpty()) return
         stop()
+        this.incognito = incognito
         val previous = recover(book)
         val now = System.currentTimeMillis()
         if (previous != null) {
@@ -143,7 +145,7 @@ class ReadingSession {
             hiddenAt = 0L
             scope.launch {
                 stop()
-                start(book, page, false)
+                start(book, page, incognito)
             }
             return
         }
@@ -169,7 +171,7 @@ class ReadingSession {
         if (online && current != null && current.ready()) {
             val body = JSONObject().put("bookId", book).put("deviceId", deviceId).toString()
             try {
-                val status = current.sendJson("POST", "/api/lantai/v1/reading/stop", body)
+                val status = current.sendJson("POST", "/api/lantai/v1/reading/stop", body, incognito)
                 settled = status in 200..299 || missingBook(status)
             } catch (e: Throwable) {
                 settled = false
@@ -393,7 +395,7 @@ class ReadingSession {
                 .put("client", CLIENT)
                 .toString()
             val status = try {
-                current.sendJson("POST", "/api/lantai/v1/reading/heartbeat", body)
+                current.sendJson("POST", "/api/lantai/v1/reading/heartbeat", body, incognito)
             } catch (e: Throwable) {
                 online = false
                 return@launch

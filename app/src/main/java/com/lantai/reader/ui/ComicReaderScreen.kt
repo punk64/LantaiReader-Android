@@ -285,7 +285,6 @@ private class ComicCtl(val scope: CoroutineScope) {
     }
 
     fun markLocal() {
-        if (incognito) return
         if (localId.isNotEmpty()) {
             ProgressMarks.put(localId, page, total, ProgressMarks.get(localId)?.done ?: false)
             return
@@ -310,26 +309,26 @@ private class ComicCtl(val scope: CoroutineScope) {
     }
 
     fun flushProgress() {
-        if (incognito || bookId.isEmpty() || page <= 0) return
+        if (bookId.isEmpty() || page <= 0) return
         progressAt = System.currentTimeMillis()
         val at = page
         scope.launch {
             try {
-                Store.api.savePage(bookId, at)
+                Store.api.savePage(bookId, at, incognito)
             } catch (e: Throwable) {
             }
         }
     }
 
     fun pushProgress() {
-        if (incognito || bookId.isEmpty()) return
+        if (bookId.isEmpty()) return
         val now = System.currentTimeMillis()
         if (now - progressAt < 2000) return
         progressAt = now
         val at = page
         scope.launch {
             try {
-                Store.api.savePage(bookId, at)
+                Store.api.savePage(bookId, at, incognito)
             } catch (e: Throwable) {
             }
         }

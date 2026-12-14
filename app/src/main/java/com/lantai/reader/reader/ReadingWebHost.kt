@@ -146,7 +146,7 @@ object ReaderHost {
     }
 
     fun noteProgress(path: String) {
-        if (Store.readerIncognito || !path.contains("/read-progress")) return
+        if (!path.contains("/read-progress")) return
         try {
             val book = param(path, "book")
             if (book.isEmpty()) return

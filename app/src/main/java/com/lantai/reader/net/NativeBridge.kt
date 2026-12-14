@@ -3,11 +3,13 @@ package com.lantai.reader.net
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
+import com.lantai.reader.local.LocalStore
 import com.lantai.reader.model.Store
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.net.URLDecoder
 
 class NativeBridge(
     private val onReport: (String) -> Unit,
@@ -33,9 +35,21 @@ class NativeBridge(
     fun post(method: String, path: String, body: String) {
         val payload = if (body.isEmpty() || body == "null") null else body
         scope.launch {
-            try {
-                Store.session.verbs(method, path, payload)
+            if (isLocal(path, payload)) {
+                keepLocal(path, payload ?: "")
+                onProgress(path)
+                return@launch
+            }
+            val incognito = Store.readerIncognito
+            val status = try {
+                Store.session.verbs(method, path, payload, incognito).status
             } catch (e: Throwable) {
+                ProgressOutbox.enqueue(method, path, payload ?: "", incognito)
+                onProgress(path)
+                return@launch
+            }
+            if (status >= 500) {
+                ProgressOutbox.enqueue(method, path, payload ?: "", incognito)
             }
             onProgress(path)
         }
@@ -95,5 +109,37 @@ class NativeBridge(
     @JavascriptInterface
     fun ttsLoadVoices() {
         TtsService.loadVoices()
+    }
+
+    private fun isLocal(path: String, body: String?): Boolean {
+        if (path.contains("local:")) return true
+        return body != null && body.contains("\"local:")
+    }
+
+    private fun keepLocal(path: String, body: String) {
+        if (!path.contains("/progression")) return
+        val id = bookIdOf(path, body)
+        if (id.isEmpty()) return
+        val chapter = Regex("\"position\"\\s*:\\s*([0-9]+)").find(body)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+        val progress = Regex("\"progression\"\\s*:\\s*([0-9.]+)").find(body)?.groupValues?.getOrNull(1)?.toDoubleOrNull() ?: 0.0
+        scope.launch { LocalStore.saveProgress(id, chapter, progress) }
+    }
+
+    private fun bookIdOf(path: String, body: String): String {
+        val marker = "/books/"
+        val at = path.indexOf(marker)
+        if (at >= 0) {
+            val rest = path.substring(at + marker.length)
+            val slash = rest.indexOf('/')
+            val id = if (slash > 0) rest.substring(0, slash) else rest
+            if (id.startsWith("local:")) {
+                return try {
+                    URLDecoder.decode(id, "UTF-8")
+                } catch (e: Throwable) {
+                    id
+                }
+            }
+        }
+        return Regex("\"bookId\"\\s*:\\s*\"(local:[^\"]+)\"").find(body)?.groupValues?.getOrNull(1) ?: ""
     }
 }

@@ -47,6 +47,8 @@ import com.lantai.reader.ui.Nav
 import com.lantai.reader.ui.NavLayer
 import com.lantai.reader.net.SeriesCache
 import com.lantai.reader.net.TtsService
+import com.lantai.reader.net.ProgressOutbox
+import com.lantai.reader.net.readingTracker
 import com.lantai.reader.reader.ReadingWebHost
 import com.lantai.reader.ui.Route
 import com.lantai.reader.ui.TtsBar
@@ -70,13 +72,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        readingTracker.setForeground(true)
+    }
+
+    override fun onStop() {
+        readingTracker.setForeground(false)
+        super.onStop()
+    }
+
     private suspend fun boot() {
+        readingTracker.init()
+        readingTracker.attach(Store.session)
         val restored = try {
             Store.restore()
         } catch (e: Throwable) {
             false
         }
         Store.phase = if (restored) "home" else "login"
+        if (restored) {
+            try {
+                flushPending()
+            } catch (e: Throwable) {
+            }
+        }
+    }
+
+    private suspend fun flushPending() {
+        readingTracker.flush(Store.session, null)
+        ProgressOutbox.flush(Store.session, null)
     }
 }
 

@@ -12,9 +12,9 @@ data class FlushReport(
 object ProgressOutbox {
     private var flushing = false
 
-    suspend fun enqueue(method: String, path: String, body: String) {
+    suspend fun enqueue(method: String, path: String, body: String, incognito: Boolean = false) {
         try {
-            offlineDb.queue(method, path, if (body.length > 4096) body.substring(0, 4096) else body)
+            offlineDb.queue(method, path, if (body.length > 4096) body.substring(0, 4096) else body, incognito)
         } catch (e: Throwable) {
         }
     }
@@ -32,7 +32,7 @@ object ProgressOutbox {
             val total = rows.size
             for ((index, row) in rows.withIndex()) {
                 val status = try {
-                    session.sendJson(row.method, row.path, row.body)
+                    session.sendJson(row.method, row.path, row.body, row.incognito)
                 } catch (e: Throwable) {
                     failed += 1
                     break

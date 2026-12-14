@@ -72,7 +72,7 @@
     anns: [], links: [], inlines: [],
     panel: null, shadow: null, docEl: null, view: null,
     shadowSeeded: false, progTimer: null, hbTimer: null, session: null, beats: 0,
-    restore: -1, restoreT: null, idle: null, raf: 0, bootAt: 0,
+    restore: -1, restoreT: null, anchorTimer: -1, restoreTimer: -1, jumpT: 0, idle: null, raf: 0, bootAt: 0,
     sel: null, tts: null, ttsIdx: 0, ttsOn: false, ttsCh: 0, wakeLock: null,
     toastT: null, lastCh: 0, ready: false, warmF: false, warmB: false,
     page: 0, pages: 1, annTab: 'all', annQ: '', annQT: 0,
@@ -2239,7 +2239,7 @@
       EB.raf = 0;
       if (isPaged()) measure();
       var n = chapterAt();
-      if (n && n !== EB.ch) {
+      if (n && n !== EB.ch && Date.now() >= EB.jumpT) {
         EB.ch = n;
         EB.seen = Math.max(EB.seen, n);
         var crumb = $('ebCrumb');
@@ -2333,18 +2333,35 @@
     var ticks = 0;
     var timer = setInterval(function () {
       ticks++;
-      if (ticks > 8 || !EB.open || !EB.view) { clearInterval(timer); return; }
+      if (ticks > 8 || !EB.open || !EB.view || EB.ch !== n) {
+        clearInterval(timer);
+        if (EB.anchorTimer === timer) EB.anchorTimer = -1;
+        return;
+      }
       var sec = EB.secs.get(n);
       if (!sec) return;
       var vr = EB.view.getBoundingClientRect();
       var sr = sec.getBoundingClientRect();
-      if (sr.top >= vr.top - 8) { clearInterval(timer); return; }
+      if (sr.top >= vr.top - 8) {
+        clearInterval(timer);
+        if (EB.anchorTimer === timer) EB.anchorTimer = -1;
+        return;
+      }
       scrollToSec(sec, prog || 0);
     }, 120);
+    EB.anchorTimer = timer;
   }
 
   function gotoChapter(n, prog) {
     n = Math.round(clamp(n, 1, EB.total));
+    EB.jumpT = Date.now() + 420;
+    EB.restore = -1;
+    clearTimeout(EB.restoreTimer);
+    clearInterval(EB.anchorTimer);
+    EB.restoreTimer = -1;
+    EB.anchorTimer = -1;
+    EB.restoring = false;
+    clearTimeout(EB.restoreT);
     ttsClear();
     EB.hold = { n: n, p: clamp(prog || 0, 0, 1) };
     var sec = EB.secs.get(n);
@@ -3944,6 +3961,9 @@
     EB.park.clear();
     EB.pending = {};
     EB.restoring = false;
+    clearInterval(EB.anchorTimer);
+    clearTimeout(EB.restoreTimer);
+    EB.jumpT = 0;
     EB.warmF = false; EB.warmB = false;
     EB.anns = [];
     EB.outline = null;
@@ -4063,15 +4083,19 @@
     EB.restore = prog;
     var tries = 0;
     var run = function () {
-      if (!EB.open || EB.restore < 0) return;
+      if (!EB.open || EB.restore < 0 || Date.now() < EB.jumpT) {
+        EB.restoreTimer = -1;
+        return;
+      }
       var sec = EB.secs.get(EB.ch);
       if (!sec) return;
       scrollToSec(sec, EB.restore);
       tries++;
-      if (tries < 4) setTimeout(run, 260 + tries * 200);
-      else EB.restore = -1;
+      if (tries < 4) EB.restoreTimer = setTimeout(run, 260 + tries * 200);
+      else { EB.restore = -1; EB.restoreTimer = -1; }
     };
-    setTimeout(run, 60);
+    clearTimeout(EB.restoreTimer);
+    EB.restoreTimer = setTimeout(run, 60);
   }
 
   function close(settle) {
@@ -4079,6 +4103,9 @@
     var id = EB.bookId;
     clearTimeout(EB.progTimer);
     clearTimeout(EB.restoreT);
+    clearTimeout(EB.restoreTimer);
+    clearInterval(EB.anchorTimer);
+    EB.jumpT = 0;
     EB.restoring = false;
     if (settle !== false) {
       if (PRE.imm) {

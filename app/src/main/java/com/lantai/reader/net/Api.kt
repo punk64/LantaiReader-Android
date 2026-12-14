@@ -339,10 +339,10 @@ class LantaiApi(private val session: LtSession) {
         return res.bytes
     }
 
-    suspend fun savePage(bookId: String, page: Int) {
+    suspend fun savePage(bookId: String, page: Int, incognito: Boolean = false) {
         if (page <= 0) return
         val status = session.sendJson(
-            "PATCH", "/api/v1/books/$bookId/read-progress", JSONObject().put("page", page).toString()
+            "PATCH", "/api/v1/books/$bookId/read-progress", JSONObject().put("page", page).toString(), incognito
         )
         if (status >= 400) throw ApiError(status, t("记录进度 HTTP $status"))
     }
