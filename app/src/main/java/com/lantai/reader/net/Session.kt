@@ -59,7 +59,7 @@ class LtSession {
             SESSION_PATH,
             mutableMapOf("Authorization" to "Basic $token", "Accept" to "application/json"),
             null,
-            20000
+            10000
         )
         if (res.status != 200) throw IllegalStateException(t("登录失败 HTTP ${res.status}"))
         val ck = cookieFromSetCookie(res.setCookie)
@@ -72,7 +72,7 @@ class LtSession {
     suspend fun fetch(
         path: String,
         accept: String = "*/*",
-        readTimeout: Int = 20000,
+        readTimeout: Int = 10000,
         incognito: Boolean = false
     ): SessionResponse {
         if (!ready()) throw IllegalStateException(t("尚未登录"))
@@ -91,7 +91,7 @@ class LtSession {
     suspend fun request(method: String, path: String, body: String?, incognito: Boolean = false): SessionResponse {
         if (!ready()) throw IllegalStateException(t("尚未登录"))
         val headers = mutableMapOf("Cookie" to cookie, "Accept" to "application/json")
-        val r = send(origin, method.uppercase(), path, headers, body, 20000, incognito)
+        val r = send(origin, method.uppercase(), path, headers, body, 10000, incognito)
         return SessionResponse(r.status, r.contentType, r.bytes)
     }
 
@@ -108,7 +108,7 @@ class LtSession {
         val target = if (path.startsWith("/")) path else "/$path"
         val payload = if (body == null || body.isEmpty() || body == "null") null else body
         val headers = mutableMapOf("Cookie" to cookie, "Accept" to "application/json")
-        val r = send(origin, method.uppercase(), target, headers, payload, 20000, incognito)
+        val r = send(origin, method.uppercase(), target, headers, payload, 10000, incognito)
         return r.status
     }
 
