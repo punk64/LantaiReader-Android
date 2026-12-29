@@ -663,6 +663,7 @@ object StrEn {
         put("跟随系统", "Follow system")
         put("跨端同步阅读偏好", "Sync preferences across devices")
         put("跳", "Go")
+        put("前往", "Go")
         put("跳过", "Skip")
         put("载入中", "Loading")
         put("载入书库", "Load library")

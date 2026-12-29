@@ -55,7 +55,7 @@ fun MainShell() {
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(horizontal = 12.dp)
-                .padding(bottom = 10.dp)
+                .padding(bottom = 12.dp)
         ) {
             BottomTabs(Store.mainTab) { Store.mainTab = it }
         }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -55,6 +56,22 @@ import com.lantai.reader.common.Dp2
 import com.lantai.reader.common.Glyph
 import com.lantai.reader.common.Tm
 import com.lantai.reader.common.t
+import androidx.compose.animation.core.EaseOut
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.onSizeChanged
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.round
 
 val Disp = FontFamily.Serif
 val Mono = FontFamily.Monospace
@@ -230,113 +247,325 @@ private fun HeadBtn(icon: String, on: Boolean, tap: () -> Unit, bordered: Boolea
     }
 }
 
+private const val NAV_PADDING = 6f
+private const val NAV_HEIGHT = 64f
+private const val NAV_RADIUS = 30f
+private const val NAV_GLOW_SIZE = 148f
+private const val NAV_GLOW_RADIUS = 74f
+private const val NAV_DRAG_THRESHOLD = 4f
+private const val NAV_SETTLE_STIFFNESS = 0.2f
+private const val NAV_SETTLE_DAMPING = 0.68f
+private const val NAV_SETTLE_FRAME = 16L
+private const val NAV_FLING_THRESHOLD = 14f
+private const val NAV_FLING_BIAS = 0.4f
+private const val NAV_FLING_QUIET = 120L
+private const val NAV_ELASTIC_STRETCH = 0.06f
+private const val NAV_ELASTIC_SQUASH = 0.04f
+private const val NAV_GLOW_STRETCH = 0.4f
+
+private class NavGesture {
+    var dragging = false
+    var startX = 0f
+    var startY = 0f
+    var lastX = 0f
+    var velocity = 0f
+    var lastMoveAt = 0L
+    var settleJob: Job? = null
+    var settleToken = 0
+    var pendingTarget = 0
+}
+
 @Composable
 fun BottomTabs(current: Int, onPick: (Int) -> Unit) {
     val C = Tm.pal
-    var gx by remember { mutableStateOf(0f) }
-    var gy by remember { mutableStateOf(0f) }
-    var gi by remember { mutableStateOf(0f) }
-    var press by remember { mutableStateOf(0f) }
     val density = LocalDensity.current
-    val pressAnim by animateFloatAsState(press, tween(180), label = "tabPress")
-
-    val glow = Brush.radialGradient(
-        colors = listOf(
-            C.acc.copy(alpha = 0.94f),
-            C.acc.copy(alpha = 0.44f),
-            C.acc.copy(alpha = 0.12f),
-            C.acc.copy(alpha = 0f)
-        ),
-        radius = with(density) { 76.dp.toPx() }
+    val items = tabs()
+    val scope = rememberCoroutineScope()
+    val currentRef = rememberUpdatedState(current)
+    val pickRef = rememberUpdatedState(onPick)
+    val gesture = remember { NavGesture() }
+    var barWidth by remember { mutableFloatStateOf(0f) }
+    var dragIndex by remember { mutableIntStateOf(-1) }
+    var dragPos by remember { mutableFloatStateOf(-1f) }
+    var glowX by remember { mutableFloatStateOf(0f) }
+    var glowY by remember { mutableFloatStateOf(0f) }
+    var glowOn by remember { mutableStateOf(false) }
+    var elastic by remember { mutableFloatStateOf(0f) }
+    val glowOpacity by animateFloatAsState(
+        targetValue = if (glowOn) 1f else 0f,
+        animationSpec = tween(durationMillis = if (glowOn) 120 else 200, easing = EaseOut),
+        label = "navGlow"
     )
+    val padPx = with(density) { NAV_PADDING.dp.toPx() }
+    val heightPx = with(density) { NAV_HEIGHT.dp.toPx() }
+    val glowRadiusPx = with(density) { NAV_GLOW_RADIUS.dp.toPx() }
+    val dragPx = with(density) { NAV_DRAG_THRESHOLD.dp.toPx() }
+    val flingPx = with(density) { NAV_FLING_THRESHOLD.dp.toPx() }
+    val active = if (dragIndex >= 0) dragIndex else currentRef.value.coerceAtLeast(0)
+    val shadowAlpha = if (Tm.mode == "light") 0x26 / 255f else 0x99 / 255f
+    val glowAlphas = if (Tm.mode == "light") floatArrayOf(133f / 255f, 85f / 255f, 34f / 255f, 0f)
+    else floatArrayOf(138f / 255f, 92f / 255f, 38f / 255f, 0f)
+    val glowBrush = Brush.radialGradient(
+        0f to C.acc.copy(alpha = glowAlphas[0]),
+        0.3f to C.acc.copy(alpha = glowAlphas[1]),
+        0.62f to C.acc.copy(alpha = glowAlphas[2]),
+        1f to C.acc.copy(alpha = glowAlphas[3]),
+        center = Offset(glowRadiusPx, glowRadiusPx),
+        radius = glowRadiusPx
+    )
+
+    fun tabWidth(): Float {
+        val count = items.size
+        val inner = barWidth - padPx * 2f
+        return if (inner > 0f && count > 0) inner / count else 0f
+    }
+
+    fun contentWidth(): Float = tabWidth() * items.size
+
+    fun tabCenterX(index: Int): Float {
+        val width = tabWidth()
+        return if (width <= 0f) 0f else width * (index + 0.5f)
+    }
+
+    fun clampX(value: Float): Float {
+        val wide = contentWidth()
+        return if (wide <= 0f) 0f else value.coerceIn(0f, wide)
+    }
+
+    fun clampY(value: Float): Float = value.coerceIn(0f, heightPx)
+
+    fun restY(): Float = heightPx / 2f
+
+    fun hitIndex(x: Float): Int {
+        val width = tabWidth()
+        val count = items.size
+        if (width <= 0f || count <= 0) return 0
+        return floor(x / width).toInt().coerceIn(0, count - 1)
+    }
+
+    fun clampPosition(value: Float): Float {
+        val count = items.size
+        return value.coerceIn(0f, if (count > 0) (count - 1).toFloat() else 0f)
+    }
+
+    fun positionAt(x: Float): Float {
+        val width = tabWidth()
+        if (width <= 0f) return 0f
+        return clampPosition(clampX(x) / width - 0.5f)
+    }
+
+    fun applyElastic(position: Float) {
+        elastic = minOf(1f, abs(position - round(position)) * 2f)
+    }
+
+    fun writeDrag(value: Float) {
+        dragPos = value
+        val rounded = round(value).toInt()
+        if (dragIndex != rounded) dragIndex = rounded
+        applyElastic(value)
+    }
+
+    fun stopSettle() {
+        gesture.settleJob?.cancel()
+        gesture.settleJob = null
+        gesture.settleToken++
+    }
+
+    fun finishTouch() {
+        gesture.dragging = false
+        glowOn = false
+        dragPos = -1f
+        dragIndex = -1
+        elastic = 0f
+    }
+
+    fun settleTo(target: Int) {
+        stopSettle()
+        val token = gesture.settleToken
+        val goalX = tabCenterX(target)
+        var position = if (dragPos < 0f) target.toFloat() else dragPos
+        var speed = 0f
+        gesture.pendingTarget = target
+        gesture.settleJob = scope.launch {
+            while (true) {
+                if (token != gesture.settleToken) return@launch
+                val gap = target - position
+                speed = speed * NAV_SETTLE_DAMPING + gap * NAV_SETTLE_STIFFNESS
+                position += speed
+                if (abs(target - position) < 0.004f && abs(speed) < 0.004f) {
+                    gesture.settleJob = null
+                    gesture.settleToken++
+                    writeDrag(target.toFloat())
+                    glowX = goalX
+                    glowY = restY()
+                    val pick = gesture.pendingTarget
+                    pickRef.value.invoke(pick)
+                    finishTouch()
+                    return@launch
+                }
+                writeDrag(clampPosition(position))
+                glowX += (goalX - glowX) * 0.3f
+                glowY += (restY() - glowY) * 0.3f
+                delay(NAV_SETTLE_FRAME)
+            }
+        }
+    }
+
+    fun beginTouch(x: Float, y: Float) {
+        stopSettle()
+        gesture.dragging = false
+        dragPos = -1f
+        dragIndex = -1
+        gesture.startX = x
+        gesture.startY = y
+        gesture.lastX = x
+        gesture.velocity = 0f
+        gesture.lastMoveAt = System.currentTimeMillis()
+        glowX = clampX(x)
+        glowY = clampY(y)
+        glowOn = true
+    }
+
+    fun moveTouch(x: Float, y: Float) {
+        val width = tabWidth()
+        if (width <= 0f) return
+        val step = x - gesture.lastX
+        gesture.lastX = x
+        gesture.lastMoveAt = System.currentTimeMillis()
+        gesture.velocity = gesture.velocity * 0.6f + step * 0.4f
+        glowX = clampX(x)
+        glowY = clampY(y)
+        if (!gesture.dragging) {
+            if (abs(x - gesture.startX) < dragPx) return
+            gesture.dragging = true
+            writeDrag(positionAt(x))
+            return
+        }
+        writeDrag(positionAt(x))
+    }
+
+    fun endTouch(x: Float, y: Float) {
+        if (items.isEmpty()) {
+            finishTouch()
+            return
+        }
+        if (!gesture.dragging) {
+            if (abs(y - gesture.startY) >= dragPx) {
+                settleTo(clampPosition(currentRef.value.toFloat()).toInt())
+                return
+            }
+            settleTo(hitIndex(x))
+            return
+        }
+        val cur = positionAt(x)
+        val quiet = System.currentTimeMillis() - gesture.lastMoveAt > NAV_FLING_QUIET
+        val fling = if (!quiet && abs(gesture.velocity) >= flingPx) {
+            if (gesture.velocity > 0) NAV_FLING_BIAS else -NAV_FLING_BIAS
+        } else 0f
+        settleTo(clampPosition(round(cur + fling)).toInt())
+    }
+
+    fun cancelTouch() {
+        stopSettle()
+        finishTouch()
+    }
 
     Box(
         Modifier
             .fillMaxWidth()
-            .height(64.dp)
-    ) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .shadow(
-                    26.dp,
-                    RoundedCornerShape(26.dp),
-                    ambientColor = C.shadow.copy(alpha = 0.4f),
-                    spotColor = C.shadow.copy(alpha = 0.4f)
-                )
-                .clip(RoundedCornerShape(26.dp))
-                .background(C.bg.copy(alpha = 0.88f))
-                .background(C.navGlass)
-                .border(1.dp, C.navEdge, RoundedCornerShape(26.dp))
-                .graphicsLayer {
-                    scaleX = 1f - pressAnim * 0.012f
-                    scaleY = 1f - pressAnim * 0.02f
+            .height(NAV_HEIGHT.dp)
+            .graphicsLayer {
+                scaleX = 1f + NAV_ELASTIC_STRETCH * elastic
+                scaleY = 1f - NAV_ELASTIC_SQUASH * elastic
+            }
+            .shadow(
+                elevation = 24.dp,
+                shape = RoundedCornerShape(NAV_RADIUS.dp),
+                ambientColor = C.shadow.copy(alpha = shadowAlpha),
+                spotColor = C.shadow.copy(alpha = shadowAlpha)
+            )
+            .clip(RoundedCornerShape(NAV_RADIUS.dp))
+            .background(C.navGlass)
+            .border(1.dp, C.navEdge, RoundedCornerShape(NAV_RADIUS.dp))
+            .onSizeChanged {
+                val width = it.width.toFloat()
+                if (width <= 0f || width == barWidth) return@onSizeChanged
+                barWidth = width
+                if (dragPos < 0f) {
+                    glowX = tabCenterX(active)
+                    glowY = restY()
                 }
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onPress = {
-                            gi = 1f
-                            press = 1f
-                            tryAwaitRelease()
-                            gi = 0f
-                            press = 0f
-                        }
-                    )
-                }
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
+            }
+            .pointerInput(density, items.size) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    beginTouch(down.position.x - padPx, down.position.y)
+                    var finished = false
+                    try {
                         while (true) {
-                            val e = awaitPointerEvent()
-                            val p = e.changes.firstOrNull()?.position
-                            if (p != null) {
-                                gx = p.x
-                                gy = p.y
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null) {
+                                cancelTouch()
+                                finished = true
+                                break
+                            }
+                            if (change.changedToUpIgnoreConsumed()) {
+                                endTouch(change.position.x - padPx, change.position.y)
+                                change.consume()
+                                finished = true
+                                break
+                            }
+                            if (change.positionChanged()) {
+                                moveTouch(change.position.x - padPx, change.position.y)
                             }
                         }
+                    } finally {
+                        if (!finished) cancelTouch()
                     }
                 }
-        ) {
-            if (gi > 0f) {
-                Box(
-                    Modifier
-                        .offset(
-                            x = with(density) { gx.toDp() } - 76.dp,
-                            y = with(density) { gy.toDp() } - 76.dp
-                        )
-                        .size(152.dp)
-                        .clip(CircleShape)
-                        .background(glow)
-                )
             }
-            Row(
-                Modifier.fillMaxSize().padding(top = 8.dp, bottom = 9.dp, start = 8.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                tabs().forEachIndexed { index, item ->
-                    val on = index == current
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .clickable { onPick(index) },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Box(
-                            Modifier
-                                .width(18.dp)
-                                .height(2.dp)
-                                .clip(RoundedCornerShape(1.dp))
-                                .background(if (on) C.acc2 else Color.Transparent)
-                        )
-                        Glyph(item.icon, 21.dp, if (on) C.acc2 else C.tx)
-                        Text(
-                            item.label,
-                            fontSize = 10.sp,
-                            letterSpacing = 0.5.sp,
-                            color = if (on) C.acc2 else C.tx,
-                            maxLines = 1
-                        )
+    ) {
+        if (barWidth > 0f) {
+            Box(
+                Modifier
+                    .requiredSize(NAV_GLOW_SIZE.dp)
+                    .graphicsLayer {
+                        translationX = glowX - glowRadiusPx
+                        translationY = glowY - glowRadiusPx
+                        alpha = glowOpacity
+                        scaleX = 1f + elastic * NAV_GLOW_STRETCH
+                        scaleY = 1f - elastic * NAV_GLOW_STRETCH * 0.5f
                     }
+                    .background(glowBrush, CircleShape)
+            )
+        }
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = NAV_PADDING.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEachIndexed { index, item ->
+                val on = index == active
+                Column(
+                    Modifier.weight(1f).height(60.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
+                ) {
+                    Box(
+                        Modifier
+                            .width(18.dp)
+                            .height(2.dp)
+                            .clip(RoundedCornerShape(1.dp))
+                            .background(if (on) C.acc2 else Color.Transparent)
+                    )
+                    Glyph(item.icon, 21.dp, if (on) C.acc2 else C.tx)
+                    Text(
+                        item.label,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.5.sp,
+                        color = if (on) C.acc2 else C.tx,
+                        maxLines = 1
+                    )
                 }
             }
         }

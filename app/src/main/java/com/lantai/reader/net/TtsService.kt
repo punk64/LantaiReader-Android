@@ -122,6 +122,7 @@ object TtsService {
         val params = android.os.Bundle()
         val id = "lt-$i"
         engine.speak(items[i], TextToSpeech.QUEUE_FLUSH, params, id)
+        TtsForegroundService.start(LtApp.instance)
         push(JSONObject().put("type", "start").put("idx", i).put("total", total).toString())
         publish()
     }
@@ -140,6 +141,7 @@ object TtsService {
     private fun fail() {
         if (stopping) return
         running = false
+        TtsForegroundService.stop(LtApp.instance)
         push(JSONObject().put("type", "err").toString())
         publish()
     }
@@ -180,6 +182,7 @@ object TtsService {
         paused = false
         items = emptyList()
         idx = 0
+        TtsForegroundService.stop(LtApp.instance)
         try {
             tts?.stop()
         } catch (e: Throwable) {

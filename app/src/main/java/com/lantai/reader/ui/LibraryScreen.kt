@@ -6,7 +6,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -42,8 +42,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1421,28 +1424,35 @@ private fun GroupGrid(
 private fun PagerBar(ctl: LibraryCtl) {
     val C = Tm.pal
     var sizeOpen by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val jump = {
+        ctl.jumpTo()
+        keyboard?.hide()
+        focusManager.clearFocus()
+    }
     Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
         Row(
             Modifier.fillMaxWidth().padding(top = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
         ) {
-            Row(
-                Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                PagerBtn(glyph = "back", usable = ctl.page > 0) { ctl.turn(-1) }
-                for (num in ctl.pgNums()) {
-                    if (num == 0) {
-                        Text("\u2026", fontSize = 11.sp, color = C.tx4, modifier = Modifier.padding(horizontal = 1.dp))
-                    } else {
-                        PagerBtn(label = "$num", active = num == ctl.page + 1) { ctl.goto(num - 1) }
-                    }
+            PagerBtn(glyph = "back", usable = ctl.page > 0) { ctl.turn(-1) }
+            for (num in ctl.pgNums()) {
+                if (num == 0) {
+                    Text("\u2026", fontSize = 11.sp, color = C.tx4, modifier = Modifier.padding(horizontal = 1.dp))
+                } else {
+                    PagerBtn(label = "$num", active = num == ctl.page + 1) { ctl.goto(num - 1) }
                 }
-                PagerBtn(glyph = "next", usable = ctl.page < ctl.pageCount() - 1) { ctl.turn(1) }
             }
+            PagerBtn(glyph = "next", usable = ctl.page < ctl.pageCount() - 1) { ctl.turn(1) }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(t("\u6bcf\u9875"), fontSize = 10.sp, color = C.tx3, maxLines = 1)
                 Box {
@@ -1472,6 +1482,8 @@ private fun PagerBar(ctl: LibraryCtl) {
                         }
                     }
                 }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(t("\u8df3"), fontSize = 10.sp, color = C.tx3, maxLines = 1)
                 BasicTextField(
                     value = ctl.jumpText,
@@ -1479,7 +1491,8 @@ private fun PagerBar(ctl: LibraryCtl) {
                     singleLine = true,
                     textStyle = TextStyle(fontSize = 11.sp, fontFamily = Mono, color = C.tx, textAlign = TextAlign.Center),
                     cursorBrush = SolidColor(C.acc),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { jump() }),
                     modifier = Modifier
                         .width(38.dp)
                         .height(26.dp)
@@ -1496,6 +1509,7 @@ private fun PagerBar(ctl: LibraryCtl) {
                     }
                 )
                 Text("/${ctl.pageCount()}", fontSize = 10.sp, fontFamily = Mono, color = C.tx3)
+                PagerBtn(label = t("\u524d\u5f80"), usable = ctl.jumpText.isNotEmpty()) { jump() }
             }
         }
     }
