@@ -166,6 +166,22 @@ data class BookPage(
     val pages: Int = 0
 )
 
+data class FacetValue(
+    val value: String = "",
+    val count: Int = 0
+)
+
+data class CatalogFacets(
+    val total: Int = 0,
+    val genres: List<FacetValue> = emptyList(),
+    val onlinePublishers: List<FacetValue> = emptyList(),
+    val statuses: List<FacetValue> = emptyList(),
+    val regions: List<FacetValue> = emptyList(),
+    val years: List<FacetValue> = emptyList(),
+    val formats: List<FacetValue> = emptyList(),
+    val scrapeStates: List<FacetValue> = emptyList()
+)
+
 data class BookQuery(
     val text: String = "",
     val profile: String = "",
@@ -175,6 +191,9 @@ data class BookQuery(
     val letter: String = "",
     val serial: String = "",
     val year: String = "",
+    val region: String = "",
+    val scrape: String = "",
+    val genre: String = "",
     val sort: String = "metadata.title,asc",
     val page: Int = 0,
     val size: Int = 24

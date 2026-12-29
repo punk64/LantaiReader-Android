@@ -91,8 +91,8 @@ class NativeBridge(
     }
 
     @JavascriptInterface
-    fun ttsOnce(text: String) {
-        TtsService.once(text)
+    fun ttsOnce(text: String, params: String) {
+        TtsService.once(text, params)
     }
 
     @JavascriptInterface

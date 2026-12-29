@@ -57,7 +57,7 @@
 
   var PRE = {
     theme: 'paper', size: 18, lh: 1.85, para: 0.9, font: 'serif', measure: 38, indent: true,
-    pubcss: true, wake: false, imm: false, ttsRate: 1, ttsVoice: '', ttsStyle: 'plain', ttsPitch: 1, ttsAuto: true, ttsGap: 'normal', ttsEmph: true, sink: 0,
+    pubcss: true, wake: false, imm: false, ttsRate: 1, ttsVoice: '', ttsStyle: 'plain', ttsPitch: 1, ttsAuto: true, ttsGap: 'normal', ttsEmph: true, ttsSleep: 0, sink: 0,
     layout: 'scroll', dir: 'LTR', tapAny: true
   };
   try { Object.assign(PRE, JSON.parse(localStorage.getItem('lantai-ebook') || '{}')); } catch (e) { }
@@ -76,6 +76,7 @@
   var ttsPitchInit = ttsPitchOf();
   PRE.ttsPitch = (ttsPitchInit === 0.9 || ttsPitchInit === 1 || ttsPitchInit === 1.1) ? ttsPitchInit : 1;
   if (PRE.ttsGap !== 'tight' && PRE.ttsGap !== 'normal' && PRE.ttsGap !== 'loose') PRE.ttsGap = 'normal';
+  if ([0, 15, 30, 60].indexOf(+PRE.ttsSleep) < 0) PRE.ttsSleep = 0;
 
   var EB = {
     open: false, bookId: '', book: null, total: 0, ch: 1, seen: 1,
@@ -92,7 +93,7 @@
     vols: null, seeking: null, drag: null, hold: null,
     holdTimer: -1, holdAt: null, holdFired: false,
     selRange: null, selMode: '', selFix: null, selText: '', selW: 0, selH: 0, selMore: false,
-    manualT: 0, followT: -1, autoT: 0
+    manualT: 0, followT: -1, autoT: 0, sleepAt: 0, sleepT: -1
   };
 
   var SAFE = { t: 0, b: 0 };
@@ -2830,6 +2831,10 @@
       '<div class="eb-note">' + L.t('自动语气按标点、句长与段落安排停顿和轻重，不识别语义；关闭后与旧版听感一致。') + '</div>' +
       '<div class="eb-row' + (PRE.ttsAuto ? '' : ' dim') + '"><label>' + L.t('强调') + '</label><div class="grow"><button class="eb-sw' + (PRE.ttsEmph ? ' on' : '') + '" data-sw="ttsEmph"' + (PRE.ttsAuto ? '' : ' disabled') + '></button></div></div>' +
       '<div class="eb-note">' + L.t('叠词与拟声词轻微加重，需在自动语气开启时生效；误判时关闭即可。') + '</div>' +
+      '<div class="eb-row"><label>' + L.t('定时停止') + '</label><div class="grow">' +
+      [[0, L.t('关闭')], [15, L.t('15 分钟')], [30, L.t('30 分钟')], [60, L.t('60 分钟')]].map(function (x) {
+        return '<button class="eb-chip' + (PRE.ttsSleep === x[0] ? ' on' : '') + '" data-tz="' + x[0] + '">' + x[1] + '</button>';
+      }).join('') + '</div></div>' +
       '<div class="eb-row"><label>' + L.t('音色') + '</label><div class="grow"><select id="ebVoice" style="width:100%;height:28px;border-radius:7px;border:1px solid var(--eb-line);background:var(--eb-sunk);color:var(--eb-tx);font-size:11.5px;padding:0 6px"></select></div></div>' +
       '<div class="eb-group">' + L.t('阅读') + '</div>' +
       '<div class="eb-row"><label>' + L.t('屏幕常亮') + '</label><div class="grow"><button class="eb-sw' + (PRE.wake ? ' on' : '') + '" data-sw="wake"></button></div></div>' +
@@ -2892,6 +2897,12 @@
       b.onclick = function () {
         PRE.ttsGap = b.dataset.tg; savePrefs(); paintSet('set');
         if (EB.ttsOn) ttsRestart();
+      };
+    });
+    [].slice.call(P.querySelectorAll('[data-tz]')).forEach(function (b) {
+      b.onclick = function () {
+        PRE.ttsSleep = +b.dataset.tz; savePrefs(); paintSet('set');
+        ttsSleepArm();
       };
     });
     [].slice.call(P.querySelectorAll('[data-sw]')).forEach(function (b) {
@@ -3377,6 +3388,19 @@
           if (EB.ttsOn) ttsSeek(a.idx); else ttsStart(null, a.idx);
           return;
         }
+        if (btn.dataset.ttsOnce) {
+          var txt = EB.selText || (EB.selRange ? String(EB.selRange.toString() || '').replace(/\s+/g, ' ').trim() : '');
+          clearSel();
+          if (!txt) return toast(L.t('这里没有可朗读的文字'), 'err');
+          if (!window.lantaiBridge || !window.lantaiBridge.ttsOnce) return toast(L.t('朗读不可用'), 'err');
+          if (EB.ttsOn) ttsStop();
+          window.lantaiBridge.ttsOnce(txt, JSON.stringify({
+            speed: PRE.ttsRate,
+            pitch: ttsPitchOf(),
+            volume: 1
+          }));
+          return;
+        }
         if (btn.dataset.note) createAnn('#C9A24B', 'comment', true);
         else createAnn(btn.dataset.c || '#C9A24B', btn.dataset.k || 'highlight', false);
       };
@@ -3395,6 +3419,7 @@
     EB.selH = 0;
     var copyBtn = '<button data-copy="1" class="cp" title="' + L.t('复制') + '">' + ico('copy', 14) + '<span>' + L.t('复制') + '</span></button>';
     var ttsBtn = '<button data-tts="1" title="' + L.t('从这里朗读') + '">' + ico('volume', 14) + '</button>';
+    var onceBtn = '<button data-tts-once="1" title="' + L.t('朗读这段') + '">' + ico('play', 14) + '</button>';
     var head;
     if (full) {
       head = COLORS.slice(0, SEL_TOP).map(dotBtn).join('') +
@@ -3402,9 +3427,9 @@
         '<div class="sep"></div>' +
         '<button data-k="underline" title="' + L.t('下划线') + '">' + ico('edit', 14) + '</button>' +
         '<button data-note="1" title="' + L.t('写笔记') + '">' + ico('marker', 14) + '</button>' +
-        copyBtn + ttsBtn;
+        copyBtn + ttsBtn + onceBtn;
     } else {
-      head = copyBtn + ttsBtn;
+      head = copyBtn + ttsBtn + onceBtn;
     }
     box.innerHTML = '<div class="row">' + head + '</div>' +
       (full && EB.selMore ? '<div class="row more">' + COLORS.slice(SEL_TOP).map(dotBtn).join('') + '</div>' : '');
@@ -3535,43 +3560,52 @@
 
   var TTS_SOFT = /[，,、；;：:]/;
   var TTS_END = /[。！？!?…]/;
-  function ttsCutAt(text, start, end) {
-    var lo = Math.max(start + 60, end - 40);
+  var TTS_TAIL = /[”」』"'…！？!?。]/;
+  var TTS_ABBREV = /(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|e\.g|i\.e|No|Fig|[A-Z])\.$/i;
+  function ttsDotEnd(text, i) {
+    if (text[i] !== '.') return false;
+    if (i + 1 >= text.length || !/\s/.test(text[i + 1])) return false;
+    return !TTS_ABBREV.test(text.slice(0, i));
+  }
+  function ttsSoftCut(text, start, end) {
+    var lo = Math.max(start + 40, end - 60);
     for (var i = end - 1; i >= lo; i--) {
-      if (TTS_SOFT.test(text[i])) return i + 1;
+      if (TTS_SOFT.test(text[i]) || (text[i] === ' ' && i > lo + 4)) return i + 1;
     }
     return end;
   }
-  function splitSentences(text) {
-    var out = [];
-    var buf = '';
+  function ttsCuts(text) {
+    var out = [], start = 0, buf = 0;
     for (var i = 0; i < text.length; i++) {
-      buf += text[i];
-      if (TTS_END.test(text[i]) || (text[i] === '.' && i + 1 < text.length && /\s/.test(text[i + 1]))) {
-        while (i + 1 < text.length && TTS_END.test(text[i + 1])) {
-          buf += text[++i];
-        }
-        if (buf.trim()) out.push(buf.trim());
-        buf = '';
-      } else if (buf.length > 220) {
-        var cut = -1;
-        for (var j = buf.length - 1; j > 60; j--) {
-          if (TTS_SOFT.test(buf[j])) {
-            cut = j + 1;
-            break;
-          }
-        }
-        if (cut > 0) {
-          if (buf.slice(0, cut).trim()) out.push(buf.slice(0, cut).trim());
-          buf = buf.slice(cut);
-        } else {
-          if (buf.trim()) out.push(buf.trim());
-          buf = '';
+      buf++;
+      var end = -1;
+      if (TTS_END.test(text[i]) || ttsDotEnd(text, i)) {
+        end = i + 1;
+        while (end < text.length && TTS_TAIL.test(text[end])) end++;
+      } else if ((text[i] === '\n' || text[i] === '\r') && buf <= 42 && text.slice(start, i).trim()) {
+        end = i + 1;
+      }
+      if (end > 0) {
+        if (text.slice(start, end).trim()) out.push([start, end]);
+        start = end;
+        i = end - 1;
+        buf = 0;
+      } else if (buf > 220) {
+        var cut = ttsSoftCut(text, start, i + 1);
+        if (cut > start) {
+          if (text.slice(start, cut).trim()) out.push([start, cut]);
+          start = cut;
+          i = cut - 1;
+          buf = 0;
         }
       }
     }
-    if (buf.trim()) out.push(buf.trim());
-    return out.filter(function (s) { return s.length > 0; });
+    if (text.slice(start).trim()) out.push([start, text.length]);
+    return out;
+  }
+  function splitSentences(text) {
+    return ttsCuts(text).map(function (r) { return text.slice(r[0], r[1]).trim(); })
+      .filter(function (s) { return s.length > 0; });
   }
 
   var BLOCK_SEL = 'p,div,h1,h2,h3,h4,h5,h6,li,td,blockquote,section,article,figcaption,pre';
@@ -3601,24 +3635,7 @@
   }
 
   function sentenceRanges(text) {
-    var out = [], start = 0, buf = 0;
-    for (var i = 0; i < text.length; i++) {
-      buf++;
-      if (TTS_END.test(text[i]) || (text[i] === '.' && i + 1 < text.length && /\s/.test(text[i + 1]))) {
-        while (i + 1 < text.length && TTS_END.test(text[i + 1])) i++;
-        if (text.slice(start, i + 1).trim()) out.push([start, i + 1]);
-        start = i + 1;
-        buf = 0;
-      } else if (buf > 220) {
-        var cut = ttsCutAt(text, start, i + 1);
-        if (text.slice(start, cut).trim()) out.push([start, cut]);
-        start = cut;
-        buf = 0;
-        i = cut - 1;
-      }
-    }
-    if (text.slice(start).trim()) out.push([start, text.length]);
-    return out;
+    return ttsCuts(text);
   }
 
   function ttsSegments(sec) {
@@ -3786,23 +3803,50 @@
 
   function ttsSavePos() {
     if (!EB.tts) return;
+    var idx = EB.tts.idx;
+    var off = 0;
+    for (var i = 0; i < idx; i++) off += String(EB.tts.list[i].text || '').length;
+    var txt = EB.tts.list[idx] ? String(EB.tts.list[idx].text || '') : '';
     try {
       localStorage.setItem(ttsBookKey(), JSON.stringify({
-        ch: EB.ttsCh || EB.ch, idx: EB.tts.idx, total: EB.tts.total, at: Date.now()
+        ch: EB.ttsCh || EB.ch, idx: idx, total: EB.tts.total, off: off,
+        text: txt.slice(0, 24), at: Date.now()
       }));
     } catch (e) { }
   }
 
-  function ttsResumeAt(list) {
+  function ttsResumeAt(list, ch) {
     var raw = null;
     try { raw = JSON.parse(localStorage.getItem(ttsBookKey()) || 'null'); } catch (e) { return 0; }
-    if (!raw || raw.ch !== EB.ch || !(raw.idx > 0)) return 0;
-    if (list && raw.idx >= list.length) return 0;
+    if (!raw || raw.ch !== ch || !(raw.idx > 0)) return 0;
+    if (!list) return raw.idx;
+    if (raw.idx >= list.length) return 0;
+    if (raw.text) {
+      if (String(list[raw.idx].text || '').slice(0, 24) === raw.text) return raw.idx;
+      for (var i = 0; i < list.length; i++) {
+        if (String(list[i].text || '').slice(0, 24) === raw.text) return i;
+      }
+      if (typeof raw.off === 'number') {
+        var off = 0, best = 0, bestD = 1e9;
+        for (var j = 0; j < list.length; j++) {
+          var d = Math.abs(off - raw.off);
+          if (d < bestD) { bestD = d; best = j; }
+          off += String(list[j].text || '').length;
+        }
+        return best;
+      }
+      return 0;
+    }
     return raw.idx;
   }
 
   function ttsToggle() {
     if (EB.ttsOn) return ttsStop();
+    var raw = null;
+    try { raw = JSON.parse(localStorage.getItem(ttsBookKey()) || 'null'); } catch (e) { }
+    if (raw && raw.ch > 0 && raw.ch <= EB.total && raw.ch !== EB.ch) {
+      return ttsStart(null, -1, false, raw.ch);
+    }
     ttsStart(null, -1);
   }
 
@@ -3819,7 +3863,7 @@
     }
     if (!list.length) return toast(L.t('这一章没有可朗读的文字'), 'err');
     var want = from == null ? -1 : from;
-    if (want < 0) want = ttsResumeAt(list);
+    if (want < 0) want = ttsResumeAt(list, want0);
     var start = Math.max(0, Math.min(want, list.length - 1));
     EB.tts = { list: list, idx: start, total: list.length };
     EB.ttsOn = true;
@@ -3827,7 +3871,7 @@
     var plan = ttsPlan(list);
     window.lantaiBridge.ttsStart(JSON.stringify({
       title: (EB.book && EB.book.title) || '',
-      sub: chTitle(EB.ch) || '',
+      sub: chTitle(want0) || '',
       items: plan.items,
       mods: plan.mods,
       speed: PRE.ttsRate,
@@ -3835,7 +3879,27 @@
       retune: !!retune
     }));
     if (list[start] && list[start].el) ttsPaint(list[start]);
+    ttsPrefetch(want0 + 1);
+    ttsSleepArm();
     markTop();
+  }
+
+  function ttsPrefetch(n) {
+    if (n > EB.total || EB.secs.has(n)) return;
+    load(n, 'after').catch(function () { });
+  }
+
+  function ttsSleepArm() {
+    if (EB.sleepT >= 0) clearTimeout(EB.sleepT);
+    EB.sleepT = -1;
+    if (!EB.ttsOn || !(PRE.ttsSleep > 0)) return;
+    EB.sleepT = setTimeout(function () {
+      EB.sleepT = -1;
+      if (EB.ttsOn) {
+        ttsStop();
+        toast(L.t('定时停止已生效'));
+      }
+    }, PRE.ttsSleep * 60000);
   }
 
   function ttsPauseToggle() {
@@ -3862,6 +3926,8 @@
     if (m.type === 'voices') { EB.voices = m.list || []; if (EB.panel === 'set') fillVoices(); return; }
     if (m.type === 'tone') { PRE.ttsVoice = String(m.tone); savePrefs(); if (EB.panel === 'set') fillVoices(); return; }
     if (m.type === 'stop') {
+      if (EB.sleepT >= 0) clearTimeout(EB.sleepT);
+      EB.sleepT = -1;
       EB.ttsOn = false;
       EB.tts = null;
       EB.paused = false;
@@ -3896,15 +3962,28 @@
     if (cur >= EB.total) return ttsStop();
     var n = cur + 1;
     ttsClear();
-    tip(L.t('正在载入'), L.t('第 ') + n + L.t(' 章 · 共 ') + num(EB.total) + L.t(' 章'));
-    var ready = EB.secs.get(n) ? Promise.resolve(EB.secs.get(n)) : reset(n, 0).then(function () {
-      return EB.secs.get(n);
-    });
-    ready.then(function (sec) {
-      tip('');
-      if (!EB.ttsOn || !sec) return ttsStop();
+    var sec = EB.secs.get(n);
+    if (sec) {
+      EB.ch = n;
       EB.ttsCh = n;
+      EB.seen = Math.max(EB.seen, n);
+      EB.jumpT = Date.now() + 600;
       scrollToSec(sec, 0);
+      paintTop();
+      paintBot();
+      markToc();
+      trimWindow();
+      ensureWindow();
+      queueProgress();
+      ttsStart(null, 0, false, n);
+      return;
+    }
+    tip(L.t('正在载入'), L.t('第 ') + n + L.t(' 章 · 共 ') + num(EB.total) + L.t(' 章'));
+    reset(n, 0).then(function () {
+      tip('');
+      if (!EB.ttsOn || !EB.secs.get(n)) return ttsStop();
+      EB.ttsCh = n;
+      scrollToSec(EB.secs.get(n), 0);
       queueProgress();
       ttsStart(null, 0, false, n);
     }).catch(function () {
@@ -3919,6 +3998,8 @@
   }
 
   function ttsStop() {
+    if (EB.sleepT >= 0) clearTimeout(EB.sleepT);
+    EB.sleepT = -1;
     EB.ttsOn = false;
     EB.tts = null;
     EB.paused = false;

@@ -69,6 +69,7 @@ import com.lantai.reader.local.LocalMetas
 import com.lantai.reader.local.LocalStore
 import com.lantai.reader.model.BookItem
 import com.lantai.reader.model.BookQuery
+import com.lantai.reader.model.FacetValue
 import com.lantai.reader.model.LocalBook
 import com.lantai.reader.model.LocalMeta
 import com.lantai.reader.model.STATE_READ
@@ -103,11 +104,29 @@ import kotlin.math.roundToInt
 
 data class SeriesGroup(val id: String, val title: String, val books: List<BookItem>)
 
+private val REGION_LABELS = mapOf(
+    "JP" to "日本", "KR" to "韩国", "CN" to "中国大陆", "TW" to "中国台湾",
+    "HK" to "中国香港", "MO" to "中国澳门", "US" to "美国", "GB" to "英国",
+    "FR" to "法国", "DE" to "德国", "IT" to "意大利", "ES" to "西班牙", "CA" to "加拿大",
+    "AU" to "澳大利亚", "RU" to "俄罗斯", "PH" to "菲律宾", "MN" to "蒙古",
+    "ID" to "印度尼西亚", "VN" to "越南", "TH" to "泰国", "MY" to "马来西亚",
+    "SG" to "新加坡", "TR" to "土耳其", "IL" to "以色列", "BR" to "巴西",
+    "MX" to "墨西哥", "AR" to "阿根廷", "PL" to "波兰", "NL" to "荷兰",
+    "CH" to "瑞士", "SE" to "瑞典", "DK" to "丹麦", "NO" to "挪威",
+    "FI" to "芬兰", "CZ" to "捷克", "SK" to "斯洛伐克", "HU" to "匈牙利",
+    "RO" to "罗马尼亚", "UA" to "乌克兰"
+)
+
+private fun regionLabel(code: String): String = t(REGION_LABELS[code.uppercase()] ?: code)
+
+private const val FILTER_LIMIT = 12
+
 private fun formats(): List<FilterOption> = listOf(
     FilterOption(t("全部"), ""),
-    FilterOption("EPUB", "EPUB"),
-    FilterOption(t("漫画"), "DIVINA"),
-    FilterOption("PDF", "PDF")
+    FilterOption("CBZ/CBR", "DIVINA"),
+    FilterOption("EPUB/KEPUB", "EPUB"),
+    FilterOption("PDF", "PDF"),
+    FilterOption("TXT", "TXT")
 )
 
 private fun states(): List<FilterOption> = listOf(
@@ -120,13 +139,13 @@ private fun states(): List<FilterOption> = listOf(
 private fun sorts(): List<FilterOption> = listOf(
     FilterOption(t("按更新"), "lastModified,desc"),
     FilterOption(t("按标题"), "metadata.title,asc"),
-    FilterOption(t("按添加"), "created,desc")
+    FilterOption(t("按加册数"), "booksCount,desc")
 )
 
 private fun sources(): List<FilterOption> = listOf(
     FilterOption(t("全部"), "all"),
     FilterOption(t("本地"), "local"),
-    FilterOption(t("云库"), "cloud")
+    FilterOption(t("在线"), "cloud")
 )
 
 private fun modes(): List<FilterOption> = listOf(
@@ -149,6 +168,13 @@ private fun serials(): List<FilterOption> = listOf(
     FilterOption(t("弃坑"), "ABANDONED")
 )
 
+private fun scrapes(): List<FilterOption> = listOf(
+    FilterOption(t("全部"), ""),
+    FilterOption(t("已刮削"), "done"),
+    FilterOption(t("未刮削"), "none"),
+    FilterOption(t("未识别"), "bad")
+)
+
 private class LibraryCtl(val scope: CoroutineScope) {
     var text by mutableStateOf("")
     var profile by mutableStateOf("")
@@ -156,8 +182,14 @@ private class LibraryCtl(val scope: CoroutineScope) {
     var letter by mutableStateOf("")
     var serial by mutableStateOf("")
     var year by mutableStateOf("")
+    var region by mutableStateOf("")
+    var scrape by mutableStateOf("")
+    var genre by mutableStateOf("")
     var years by mutableStateOf<List<FilterOption>>(emptyList())
     var serverYears by mutableStateOf<List<String>>(emptyList())
+    var letterOptions by mutableStateOf<List<FilterOption>>(emptyList())
+    var regionOptions by mutableStateOf<List<FilterOption>>(emptyList())
+    var genreOptions by mutableStateOf<List<FilterOption>>(emptyList())
     var sort by mutableStateOf("metadata.title,asc")
     var mode by mutableStateOf("series")
     var view by mutableStateOf("grid")
@@ -193,7 +225,8 @@ private class LibraryCtl(val scope: CoroutineScope) {
     fun plain(): Boolean {
         if (Store.offline) return false
         return mode == "series" && source != "local" && text.isEmpty() && profile.isEmpty() &&
-            readState.isEmpty() && letter.isEmpty() && serial.isEmpty() && year.isEmpty()
+            readState.isEmpty() && letter.isEmpty() && serial.isEmpty() && year.isEmpty() &&
+            region.isEmpty() && scrape.isEmpty() && genre.isEmpty()
     }
 
     private fun seriesSort(): String =
@@ -326,12 +359,53 @@ private class LibraryCtl(val scope: CoroutineScope) {
     }
 
     private suspend fun loadYears() {
-        serverYears = try {
-            Store.api.facetYears()
+        try {
+            val facets = Store.api.facets()
+            serverYears = facets.years.map { it.value }
+            regionOptions = buildRegionOptions(facets.regions)
+            genreOptions = buildGenreOptions(facets.genres)
         } catch (e: Throwable) {
-            emptyList()
+            serverYears = emptyList()
+            regionOptions = emptyList()
+            genreOptions = emptyList()
         }
         years = buildYearOptions()
+        letterOptions = try {
+            buildLetterOptions(Store.api.letterGroups())
+        } catch (e: Throwable) {
+            letters()
+        }
+    }
+
+    private fun buildRegionOptions(items: List<FacetValue>): List<FilterOption> {
+        val out = ArrayList<FilterOption>()
+        out.add(FilterOption(t("全部"), ""))
+        for (item in items) out.add(FilterOption(regionLabel(item.value), item.value))
+        out.add(FilterOption(t("未知"), "__none"))
+        return out
+    }
+
+    private fun buildGenreOptions(items: List<FacetValue>): List<FilterOption> {
+        val out = ArrayList<FilterOption>()
+        out.add(FilterOption(t("全部"), ""))
+        for (item in items) out.add(FilterOption(item.value, item.value))
+        return out
+    }
+
+    private fun buildLetterOptions(items: List<FacetValue>): List<FilterOption> {
+        val byValue = HashMap<String, Int>()
+        for (item in items) byValue[item.value] = item.count
+        val base = letters()
+        val out = ArrayList<FilterOption>()
+        out.add(base[0])
+        for (i in 1 until base.size) {
+            val value = base[i].value
+            val count = byValue[value] ?: 0
+            if (count > 0) out.add(FilterOption(value, value, count))
+        }
+        val hash = byValue["#"] ?: 0
+        if (hash > 0) out.add(FilterOption("#", "#", hash))
+        return out
     }
 
     private fun buildYearOptions(): List<FilterOption> {
@@ -363,7 +437,10 @@ private class LibraryCtl(val scope: CoroutineScope) {
         letter = letter,
         serial = serial,
         year = year,
-        sort = sort,
+        region = region,
+        scrape = scrape,
+        genre = genre,
+        sort = if (sort == "booksCount,desc") "lastModified,desc" else sort,
         page = page,
         size = pageSize
     )
@@ -534,6 +611,9 @@ private class LibraryCtl(val scope: CoroutineScope) {
     }
 
     private fun sliceGroups(): List<SeriesGroup> {
+        if (sort == "booksCount,desc") {
+            allGroups = allGroups.sortedByDescending { it.books.size }
+        }
         val start = page * pageSize
         return allGroups.drop(start).take(pageSize)
     }
@@ -734,6 +814,9 @@ private class LibraryCtl(val scope: CoroutineScope) {
             "letter" -> letter = value
             "serial" -> serial = value
             "year" -> year = value
+            "region" -> region = value
+            "scrape" -> scrape = value
+            "genre" -> genre = value
             "sort" -> sort = value
         }
         page = 0
@@ -747,6 +830,9 @@ private class LibraryCtl(val scope: CoroutineScope) {
         letter = ""
         serial = ""
         year = ""
+        region = ""
+        scrape = ""
+        genre = ""
         sort = "metadata.title,asc"
         mode = "series"
         source = "all"
@@ -974,6 +1060,7 @@ private class LibraryCtl(val scope: CoroutineScope) {
         if (Store.offline) return text.isNotEmpty() || profile.isNotEmpty() || source != "all"
         return text.isNotEmpty() || profile.isNotEmpty() || readState.isNotEmpty() ||
             letter.isNotEmpty() || serial.isNotEmpty() || year.isNotEmpty() ||
+            region.isNotEmpty() || scrape.isNotEmpty() || genre.isNotEmpty() ||
             sort != "metadata.title,asc" || mode != "series" || source != "all"
     }
 
@@ -1162,6 +1249,7 @@ private fun FlowChips(options: List<FilterOption>, current: String, onPick: (Str
                     Chip(
                         option.label,
                         active = option.value == current,
+                        count = option.count,
                         compact = true,
                         onTap = { onPick(option.value) }
                     )
@@ -1177,12 +1265,16 @@ private fun FilterRow(
     options: List<FilterOption>,
     current: String,
     first: Boolean = false,
+    limit: Int = FILTER_LIMIT,
     tail: String = "",
     tailOn: Boolean = false,
     onPick: (String) -> Unit,
     onTail: () -> Unit = {}
 ) {
     val C = Tm.pal
+    var rowOpen by remember { mutableStateOf(false) }
+    val clipped = limit > 0 && options.size > limit
+    val visible = if (clipped && !rowOpen) options.take(limit) else options
     Row(
         Modifier
             .fillMaxWidth()
@@ -1197,7 +1289,29 @@ private fun FilterRow(
             modifier = Modifier.width(38.dp).padding(top = 5.dp)
         )
         Box(Modifier.weight(1f)) {
-            FlowChips(options, current, onPick)
+            FlowChips(visible, current, onPick)
+        }
+        if (clipped) {
+            Row(
+                Modifier
+                    .padding(start = 4.dp)
+                    .height(24.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (rowOpen) C.accBg else C.bg3)
+                    .border(1.dp, if (rowOpen) C.accLine else Color.Transparent, RoundedCornerShape(12.dp))
+                    .clickable { rowOpen = !rowOpen }
+                    .padding(horizontal = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    if (rowOpen) t("收起") else t("更多"),
+                    fontSize = 10.5f.sp,
+                    color = if (rowOpen) C.acc2 else C.tx3,
+                    maxLines = 1
+                )
+                Glyph(if (rowOpen) "up" else "down", 11.dp, if (rowOpen) C.acc2 else C.tx3)
+            }
         }
         if (tail.isNotEmpty()) {
             Row(
@@ -1276,9 +1390,12 @@ private fun FilterBox(ctl: LibraryCtl) {
             FilterRow(t("显示"), modes(), ctl.mode, onPick = { ctl.apply("mode", it) })
         }
         if (ctl.filterOpen && !offline) {
-            FilterRow(t("首字母"), letters(), ctl.letter, onPick = { ctl.apply("letter", it) })
+            FilterRow(t("首字母"), ctl.letterOptions, ctl.letter, onPick = { ctl.apply("letter", it) })
             FilterRow(t("连载"), serials(), ctl.serial, onPick = { ctl.apply("serial", it) })
+            FilterRow(t("地区"), ctl.regionOptions, ctl.region, onPick = { ctl.apply("region", it) })
+            FilterRow(t("刮削"), scrapes(), ctl.scrape, onPick = { ctl.apply("scrape", it) })
             FilterRow(t("年份"), ctl.years, ctl.year, onPick = { ctl.apply("year", it) })
+            FilterRow(t("分类"), ctl.genreOptions, ctl.genre, onPick = { ctl.apply("genre", it) })
         }
         FilterRow(t("格式"), formats(), ctl.profile, onPick = { ctl.apply("format", it) })
         FilterRow(t("阅读"), states(), ctl.readState, onPick = { ctl.apply("state", it) })

@@ -9,7 +9,9 @@ import com.lantai.reader.model.BookItem
 import com.lantai.reader.model.BookMapper
 import com.lantai.reader.model.BookPage
 import com.lantai.reader.model.BookQuery
+import com.lantai.reader.model.CatalogFacets
 import com.lantai.reader.model.ChapterMapper
+import com.lantai.reader.model.FacetValue
 import com.lantai.reader.model.ChapterPage
 import com.lantai.reader.model.CollectionCard
 import com.lantai.reader.model.HomePayload
@@ -70,10 +72,16 @@ class LantaiApi(private val session: LtSession) {
         if (query.readListId.isNotEmpty()) {
             conditions.put(JSONObject().put("readListId", JSONObject().put("operator", "is").put("value", query.readListId)))
         }
-        if (query.serial.isNotEmpty() || query.letter.isNotEmpty()) {
+        if (query.serial.isNotEmpty() || query.letter.isNotEmpty() || query.genre.isNotEmpty()
+            || query.region.isNotEmpty() || query.scrape.isNotEmpty()
+        ) {
             val filter = JSONObject()
             if (query.serial.isNotEmpty()) filter.put("seriesStatus", query.serial)
             if (query.letter.isNotEmpty()) filter.put("firstLetter", query.letter)
+            if (query.genre.isNotEmpty()) filter.put("genre", query.genre)
+            if (query.region == "__none") filter.put("regionUnknown", true)
+            else if (query.region.isNotEmpty()) filter.put("region", query.region)
+            if (query.scrape.isNotEmpty()) filter.put("scrapeState", query.scrape)
             conditions.put(JSONObject().put("bookSeriesFilter", filter))
         }
         if (query.year.isNotEmpty()) {
@@ -106,14 +114,39 @@ class LantaiApi(private val session: LtSession) {
         return BookMapper.pageOf(J.parse(session.decodeText(res.bytes)))
     }
 
-    suspend fun facetYears(): List<String> {
-        val res = session.fetch("/api/lantai/v1/catalog/facets")
-        expect(res, t("年份分布"))
-        val body = J.parse(session.decodeText(res.bytes))
-        return J.objList(body, "years").mapNotNull {
+    private fun facetValues(body: JSONObject, key: String): List<FacetValue> =
+        J.objList(body, key).mapNotNull {
             val v = J.str(it, "value")
-            if (v.length == 4) v else null
+            if (v.isNotEmpty()) FacetValue(v, J.num(it, "count")) else null
         }
+
+    suspend fun facets(): CatalogFacets {
+        val res = session.fetch("/api/lantai/v1/catalog/facets")
+        expect(res, t("筛选项"))
+        val body = J.parse(session.decodeText(res.bytes))
+        return CatalogFacets(
+            total = J.num(body, "total"),
+            genres = facetValues(body, "genres"),
+            onlinePublishers = facetValues(body, "onlinePublishers"),
+            statuses = facetValues(body, "statuses"),
+            regions = facetValues(body, "regions"),
+            years = facetValues(body, "years"),
+            formats = facetValues(body, "formats"),
+            scrapeStates = facetValues(body, "scrapeStates")
+        )
+    }
+
+    suspend fun letterGroups(): List<FacetValue> {
+        val res = session.fetch("/api/lantai/v1/books/letter-groups")
+        expect(res, t("首字母分布"))
+        val arr = J.parseArray(session.decodeText(res.bytes))
+        val out = ArrayList<FacetValue>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val v = J.str(item, "group")
+            if (v.isNotEmpty()) out.add(FacetValue(v, J.num(item, "count")))
+        }
+        return out
     }
 
     suspend fun book(id: String): BookItem {
