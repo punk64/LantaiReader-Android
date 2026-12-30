@@ -290,7 +290,9 @@ class LantaiApi(private val session: LtSession) {
         return listOf(
             if (J.bool(body, "heartbeat")) t("阅读会话心跳 · 支持") else t("阅读会话心跳 · 不支持"),
             if (J.bool(body, "offlineSync")) t("离线会话补报 · 支持") else t("离线会话补报 · 不支持"),
-            t("阅读接口版本 · ${J.num(body, "apiVersion")}")
+            t("阅读接口版本 · ${J.num(body, "apiVersion")}"),
+            "${t("统计模式")} · ${J.strList(body, "modes").ifEmpty { listOf("read") }.joinToString(" / ")}",
+            "${t("时长来源")} · ${J.str(body, "durationSource")}"
         )
     }
 

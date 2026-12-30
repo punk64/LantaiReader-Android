@@ -86,6 +86,7 @@ import com.lantai.reader.local.ArchiveBook
 import com.lantai.reader.local.LocalStore
 import com.lantai.reader.model.Store
 import com.lantai.reader.net.offlinePage
+import com.lantai.reader.net.TtsService
 import com.lantai.reader.net.readingTracker
 import com.lantai.reader.ui.comp.Disp
 import com.lantai.reader.ui.comp.GuideAnchors
@@ -1450,6 +1451,7 @@ fun ComicReaderScreen() {
     ctl.listState = listState
 
     LaunchedEffect(Unit) {
+        if (TtsService.count() > 0) TtsService.stop()
         Store.backHook = { ctl.onBack() }
         try {
             ctl.boot()

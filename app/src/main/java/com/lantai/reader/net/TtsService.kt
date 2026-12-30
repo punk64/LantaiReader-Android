@@ -16,12 +16,19 @@ import com.lantai.reader.common.J
 import com.lantai.reader.common.t
 import com.lantai.reader.model.PrefKeys
 import com.lantai.reader.model.Prefs
+import com.lantai.reader.model.Store
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
 object TtsService {
     private class Mod(val speed: Float, val pitch: Float, val volume: Float, val gap: Int)
+
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     private var tts: TextToSpeech? = null
     private var creating = false
@@ -42,6 +49,7 @@ object TtsService {
     private var toneLoaded = false
     private var toneList: List<Pair<Voice, Boolean>> = emptyList()
     private var stopping = false
+    private var voiceAt = 0L
     private var pendingStart: String? = null
     private val pendingReady = ArrayList<(Boolean) -> Unit>()
     private val main = Handler(Looper.getMainLooper())
@@ -59,6 +67,7 @@ object TtsService {
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 if (running && !paused) {
+                    settleVoice()
                     paused = true
                     focusLossPaused = true
                     cancelAdvance()
@@ -84,6 +93,14 @@ object TtsService {
     private fun publish() {
         onBar?.invoke(if (idx < 0) 0 else idx, items.size, running && !paused, items.isNotEmpty())
         TtsForegroundService.refresh(LtApp.instance, title, sub, idx, total, running && !paused)
+    }
+
+    private fun settleVoice() {
+        if (voiceAt > 0L) {
+            val spent = System.currentTimeMillis() - voiceAt
+            voiceAt = 0L
+            if (spent > 0L) readingTracker.listenAccrue(spent)
+        }
     }
 
     fun position(): Int = idx
@@ -182,9 +199,12 @@ object TtsService {
                 eng.language = Locale.CHINA
                 eng.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
+                        if (utteranceId == "lt-once") return
+                        if (!stopping && running && !paused) voiceAt = System.currentTimeMillis()
                     }
 
                     override fun onDone(utteranceId: String?) {
+                        if (utteranceId != "lt-once") settleVoice()
                         if (stopping || !running || paused) return
                         advance()
                     }
@@ -319,6 +339,8 @@ object TtsService {
         paused = false
         running = true
         stopping = false
+        voiceAt = 0L
+        scope.launch { readingTracker.listenStart(Store.readerBookId, Store.readerIncognito) }
         requestFocus(ctx)
         speakAt(idx)
     }
@@ -367,7 +389,9 @@ object TtsService {
     }
 
     private fun finish() {
+        settleVoice()
         running = false
+        scope.launch { readingTracker.listenStop() }
         abandonFocus(LtApp.instance)
         TtsForegroundService.stop(LtApp.instance)
         push(JSONObject().put("type", "end").put("idx", items.size - 1).toString())
@@ -376,8 +400,10 @@ object TtsService {
 
     private fun fail() {
         if (stopping) return
+        settleVoice()
         cancelAdvance()
         running = false
+        scope.launch { readingTracker.listenStop() }
         abandonFocus(LtApp.instance)
         TtsForegroundService.stop(LtApp.instance)
         push(JSONObject().put("type", "err").put("msg", t("播报失败")).toString())
@@ -421,6 +447,7 @@ object TtsService {
 
     fun pause() {
         if (!running || paused) return
+        settleVoice()
         cancelAdvance()
         paused = true
         tts?.stop()
@@ -448,6 +475,7 @@ object TtsService {
 
     fun seek(i: Int) {
         if (items.isEmpty()) return
+        settleVoice()
         cancelAdvance()
         stopping = true
         try {
@@ -461,6 +489,8 @@ object TtsService {
     }
 
     fun stop() {
+        settleVoice()
+        scope.launch { readingTracker.listenStop() }
         stopping = true
         running = false
         paused = false

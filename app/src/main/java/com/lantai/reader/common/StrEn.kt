@@ -939,6 +939,14 @@ object StrEn {
         put("匈牙利", "Hungary")
         put("罗马尼亚", "Romania")
         put("乌克兰", "Ukraine")
+        put("读书时长", "Reading time")
+        put("听书时长", "Listening time")
+        put("读书", "Reading")
+        put("听书", "Listening")
+        put("统计模式", "Counting modes")
+        put("时长来源", "Duration source")
+        put("客户端如实上报 · 读书/听书分开统计", "Reported by the client · reading and listening counted separately")
+        put("统计只认服务端 reading/stats 的聚合结果，读书与听书分开统计；该接口固定返回近 30 天，页面不再提供其它区间。读书时长含前台浏览文字与图片，听书时长为 TTS 朗读发声时长。离线产生的会话先落本机队列，联网后按幂等键补报，不会重复计时。同步前会先核对书籍是否仍在兰台，已移除书籍的会话、进度与离线副本直接丢弃。", "Statistics use only the reading/stats aggregates from the server, with reading and listening counted separately; this endpoint always covers the last 30 days and no other range is offered. Reading time covers foreground browsing of text and images, while listening time is the actual TTS speech duration. Sessions created offline queue locally and upload by idempotent key once online, so time is never counted twice. Before syncing, books are checked against Lantai; sessions, progress and offline copies of removed books are discarded.")
     }
 
     init {

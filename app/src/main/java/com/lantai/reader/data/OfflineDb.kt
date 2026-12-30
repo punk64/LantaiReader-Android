@@ -18,6 +18,7 @@ data class ReadingRow(
     val startPage: Int = 0,
     val lastPage: Int = 0,
     val pagesRead: Int = 0,
+    val mode: String = "read",
     val state: String = "",
     val retry: Int = 0,
     val at: Long = 0L
@@ -104,6 +105,7 @@ private const val CREATE_READING = """CREATE TABLE IF NOT EXISTS READING_SESSION
   start_page INTEGER,
   last_page INTEGER,
   pages_read INTEGER,
+  mode TEXT DEFAULT 'read',
   state TEXT,
   retry INTEGER,
   at INTEGER,
@@ -191,6 +193,7 @@ class OfflineDb {
         val d = db() ?: return
         addLocalColumns(d)
         addOutboxColumns(d)
+        addReadingColumns(d)
         val owner = server.replace("'", "''")
         val job = columnsOf(d, "JOB")
         val book = columnsOf(d, "OFFLINE_BOOK")
@@ -206,7 +209,7 @@ class OfflineDb {
             if (needJob) rebuild(d, "JOB", CREATE_JOB, listOf("book_id", "title", "profile", "state", "total", "done", "bytes", "pages", "size", "at", "msg"), owner)
             if (needBook) rebuild(d, "OFFLINE_BOOK", CREATE_BOOK, listOf("book_id", "title", "profile", "items", "bytes", "at"), owner)
             if (needOutbox) rebuild(d, "PROGRESS_OUTBOX", CREATE_OUTBOX, listOf("id", "method", "path", "body", "at"), owner)
-            if (needReading) rebuild(d, "READING_SESSION", CREATE_READING, listOf("client_id", "book_id", "started_at", "ended_at", "duration_ms", "start_page", "last_page", "pages_read", "state", "retry", "at"), owner)
+            if (needReading) rebuild(d, "READING_SESSION", CREATE_READING, listOf("client_id", "book_id", "started_at", "ended_at", "duration_ms", "start_page", "last_page", "pages_read", "mode", "state", "retry", "at"), owner)
             d.setTransactionSuccessful()
         } catch (e: Throwable) {
         } finally {
@@ -232,6 +235,15 @@ class OfflineDb {
         if (columns.isEmpty()) return
         try {
             if (!columns.contains("incognito")) d.execSQL("ALTER TABLE PROGRESS_OUTBOX ADD COLUMN incognito INTEGER DEFAULT 0")
+        } catch (e: Throwable) {
+        }
+    }
+
+    private fun addReadingColumns(d: SQLiteDatabase) {
+        val columns = columnsOf(d, "READING_SESSION")
+        if (columns.isEmpty()) return
+        try {
+            if (!columns.contains("mode")) d.execSQL("ALTER TABLE READING_SESSION ADD COLUMN mode TEXT DEFAULT 'read'")
         } catch (e: Throwable) {
         }
     }
@@ -443,6 +455,7 @@ class OfflineDb {
         v.put("start_page", row.startPage)
         v.put("last_page", row.lastPage)
         v.put("pages_read", row.pagesRead)
+        v.put("mode", row.mode)
         v.put("state", row.state)
         v.put("retry", row.retry)
         v.put("at", row.at)
@@ -452,13 +465,13 @@ class OfflineDb {
         }
     }
 
-    suspend fun openReading(): ReadingRow? = withContext(Dispatchers.IO) {
+    suspend fun openReading(mode: String): ReadingRow? = withContext(Dispatchers.IO) {
         val d = db() ?: return@withContext null
         try {
             d.rawQuery(
-                "SELECT client_id,book_id,started_at,ended_at,duration_ms,start_page,last_page,pages_read,state,retry,at " +
-                    "FROM READING_SESSION WHERE server=? AND state='open' ORDER BY at DESC LIMIT 1",
-                arrayOf(server)
+                "SELECT client_id,book_id,started_at,ended_at,duration_ms,start_page,last_page,pages_read,mode,state,retry,at " +
+                    "FROM READING_SESSION WHERE server=? AND mode=? AND state='open' ORDER BY at DESC LIMIT 1",
+                arrayOf(server, mode)
             ).use { c -> if (c.moveToNext()) readingOf(c) else null }
         } catch (e: Throwable) {
             null
@@ -470,7 +483,7 @@ class OfflineDb {
         val out = ArrayList<ReadingRow>()
         try {
             d.rawQuery(
-                "SELECT client_id,book_id,started_at,ended_at,duration_ms,start_page,last_page,pages_read,state,retry,at " +
+                "SELECT client_id,book_id,started_at,ended_at,duration_ms,start_page,last_page,pages_read,mode,state,retry,at " +
                     "FROM READING_SESSION WHERE server=? AND state='pending' ORDER BY at ASC LIMIT $limit",
                 arrayOf(server)
             ).use { c -> while (c.moveToNext()) out.add(readingOf(c)) }
@@ -650,9 +663,10 @@ class OfflineDb {
         startPage = c.getInt(5),
         lastPage = c.getInt(6),
         pagesRead = c.getInt(7),
-        state = c.getString(8) ?: "",
-        retry = c.getInt(9),
-        at = c.getLong(10)
+        mode = c.getString(8).takeUnless { it.isNullOrEmpty() } ?: "read",
+        state = c.getString(9) ?: "",
+        retry = c.getInt(10),
+        at = c.getLong(11)
     )
 }
 

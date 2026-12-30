@@ -63,11 +63,20 @@ data class ChapterPage(
     val items: List<ChapterItem> = emptyList()
 )
 
-data class DayStat(val date: String = "", val durationMs: Long = 0L, val pagesRead: Int = 0, val sessionCount: Int = 0)
+data class DayStat(
+    val date: String = "",
+    val durationMs: Long = 0L,
+    val readDurationMs: Long = 0L,
+    val listenDurationMs: Long = 0L,
+    val pagesRead: Int = 0,
+    val sessionCount: Int = 0
+)
 
 data class BookStat(
     val bookId: String = "",
     val durationMs: Long = 0L,
+    val readDurationMs: Long = 0L,
+    val listenDurationMs: Long = 0L,
     val pagesRead: Int = 0,
     val sessionCount: Int = 0,
     val lastReadAt: String = ""
@@ -77,6 +86,8 @@ data class ReadingStats(
     val from: String = "",
     val to: String = "",
     val totalDurationMs: Long = 0L,
+    val totalReadDurationMs: Long = 0L,
+    val totalListenDurationMs: Long = 0L,
     val totalPagesRead: Int = 0,
     val sessionCount: Int = 0,
     val bookCount: Int = 0,
@@ -374,6 +385,8 @@ object StatsMapper {
             BookStat(
                 bookId = J.str(it, "bookId"),
                 durationMs = J.lnum(it, "durationMs"),
+                readDurationMs = J.lnum(it, "readDurationMs"),
+                listenDurationMs = J.lnum(it, "listenDurationMs"),
                 pagesRead = J.num(it, "pagesRead"),
                 sessionCount = J.num(it, "sessionCount"),
                 lastReadAt = J.str(it, "lastReadAt")
@@ -383,6 +396,8 @@ object StatsMapper {
             DayStat(
                 date = J.str(it, "date"),
                 durationMs = J.lnum(it, "durationMs"),
+                readDurationMs = J.lnum(it, "readDurationMs"),
+                listenDurationMs = J.lnum(it, "listenDurationMs"),
                 pagesRead = J.num(it, "pagesRead"),
                 sessionCount = J.num(it, "sessionCount")
             )
@@ -391,6 +406,8 @@ object StatsMapper {
             from = J.str(m, "from"),
             to = J.str(m, "to"),
             totalDurationMs = J.lnum(m, "totalDurationMs"),
+            totalReadDurationMs = J.lnum(m, "totalReadDurationMs"),
+            totalListenDurationMs = J.lnum(m, "totalListenDurationMs"),
             totalPagesRead = J.num(m, "totalPagesRead"),
             sessionCount = J.num(m, "sessionCount"),
             bookCount = J.num(m, "bookCount"),

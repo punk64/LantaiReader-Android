@@ -62,7 +62,7 @@ fun ReaderScreen() {
             if (!id.startsWith("local:")) {
                 readingTracker.start(id, 0, Store.readerIncognito)
             }
-            if (TtsService.playing() && ReaderHost.loadedBookId.isNotEmpty() && ReaderHost.loadedBookId != id) {
+            if (TtsService.count() > 0 && ReaderHost.loadedBookId.isNotEmpty() && ReaderHost.loadedBookId != id) {
                 TtsService.stop()
             }
             Store.backHook = {

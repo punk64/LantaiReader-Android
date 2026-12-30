@@ -78,7 +78,8 @@ private data class RankRow(
 private val WEEK_LABEL = listOf("日", "一", "二", "三", "四", "五", "六")
 
 private fun emptyMetrics(): List<Metric> = listOf(
-    Metric("—", "", t("总时长")),
+    Metric("—", "", t("读书时长")),
+    Metric("—", "", t("听书时长")),
     Metric("—", "", t("翻页数")),
     Metric("—", "", t("读过的书"))
 )
@@ -284,15 +285,21 @@ fun StatsScreen() {
         return sb.toString()
     }
 
+    fun durationValue(ms: Long): String {
+        val hours = floor(ms / 3600000.0).toInt()
+        return if (hours > 0) "$hours" else "${floor(ms / 60000.0).toInt()}"
+    }
+
+    fun durationUnit(ms: Long): String {
+        val hours = floor(ms / 3600000.0).toInt()
+        val minutes = (floor(ms / 60000.0).toInt()) % 60
+        return if (hours > 0) "h ${minutes}m" else "m"
+    }
+
     fun applyStats(stats: ReadingStats) {
-        val hours = floor(stats.totalDurationMs / 3600000.0).toInt()
-        val minutes = (floor(stats.totalDurationMs / 60000.0).toInt()) % 60
         metrics = listOf(
-            Metric(
-                if (hours > 0) "$hours" else "${floor(stats.totalDurationMs / 60000.0).toInt()}",
-                if (hours > 0) "h ${minutes}m" else "m",
-                t("总时长")
-            ),
+            Metric(durationValue(stats.totalReadDurationMs), durationUnit(stats.totalReadDurationMs), t("读书时长")),
+            Metric(durationValue(stats.totalListenDurationMs), durationUnit(stats.totalListenDurationMs), t("听书时长")),
             Metric(thousands(stats.totalPagesRead), "", t("翻页数")),
             Metric("${stats.bookCount}", "", t("读过的书"))
         )
@@ -339,7 +346,7 @@ fun StatsScreen() {
                 RankRow(
                     bookId = stat.bookId,
                     title = "",
-                    meta = t("${F.shortDuration(stat.durationMs)} · ${stat.pagesRead} 页 · ${stat.sessionCount} 次"),
+                    meta = "${t("读书")} ${F.shortDuration(stat.readDurationMs)} · ${t("听书")} ${F.shortDuration(stat.listenDurationMs)} · ${t("${stat.pagesRead} 页")}",
                     percent = if (peak > 0) (stat.durationMs.toFloat() / peak * 100).roundToInt() else 0,
                     book = null
                 )
@@ -526,7 +533,7 @@ fun StatsScreen() {
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {
             ScreenHead(
                 title = t("阅读统计"),
-                sub = t("时长只来自心跳 · 页数只来自翻页")
+                sub = t("客户端如实上报 · 读书/听书分开统计")
             )
         }
         Column(
@@ -733,7 +740,7 @@ fun StatsScreen() {
 
                     Box(Modifier.padding(top = 12.dp)) {
                         NoteCard(
-                            t("统计只认服务端 reading/stats 的聚合结果；该接口固定返回近 30 天，页面不再提供其它区间。离线产生的会话先落本机队列，联网后按幂等键补报，不会重复计时。同步前会先核对书籍是否仍在兰台，已移除书籍的会话、进度与离线副本直接丢弃。")
+                            t("统计只认服务端 reading/stats 的聚合结果，读书与听书分开统计；该接口固定返回近 30 天，页面不再提供其它区间。读书时长含前台浏览文字与图片，听书时长为 TTS 朗读发声时长。离线产生的会话先落本机队列，联网后按幂等键补报，不会重复计时。同步前会先核对书籍是否仍在兰台，已移除书籍的会话、进度与离线副本直接丢弃。")
                         )
                     }
                     Spacer(Modifier.height(28.dp))
