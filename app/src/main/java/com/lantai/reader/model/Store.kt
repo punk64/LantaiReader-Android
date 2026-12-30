@@ -6,10 +6,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.lantai.reader.common.t
+import com.lantai.reader.data.offlineDb
 import com.lantai.reader.local.ArchiveBook
 import com.lantai.reader.net.LanScan
 import com.lantai.reader.net.LantaiApi
 import com.lantai.reader.net.LtSession
+import com.lantai.reader.net.offlineCache
 
 data class LocalBook(
     val name: String = "",
@@ -170,6 +172,8 @@ object Store {
         ServerProfiles.setActive(key)
         ServerProfiles.persist()
         if (ServerProfiles.ownerKey().isEmpty()) ServerProfiles.persistOwner(key)
+        offlineDb.setServer(ServerProfiles.activeKey())
+        offlineCache.setServer(ServerProfiles.activeKey())
         Prefs.saveSession(origin, cookie, who)
         if (pendingAlias.isNotEmpty()) Prefs.write("pendingAlias", "")
         if (pendingHost.isNotEmpty()) Prefs.write("pendingLanHost", "")
@@ -207,6 +211,8 @@ object Store {
         ServerProfiles.setActive(key)
         ServerProfiles.persist()
         ServerProfiles.persistOwner(key)
+        offlineDb.setServer(ServerProfiles.activeKey())
+        offlineCache.setServer(ServerProfiles.activeKey())
         Prefs.saveSession(target.origin, target.cookie, target.account)
         loadProfile()
     }

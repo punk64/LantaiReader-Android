@@ -33,6 +33,23 @@ object PrefKeys {
     const val ttsBarYr = "ttsBarYr"
     const val autoTone = "ttsAutoTone"
     const val autoToneMigrated = "ttsAutoTone_v2"
+    const val pageTurnMode = "pageTurnMode"
+    const val pageTurnSide = "pageTurnSide"
+}
+
+object PageTurn {
+    const val MODE_RIGHT = "right"
+    const val MODE_LEFT = "left"
+    const val MODE_OFF = "off"
+    const val SIDE_RIGHT = "right"
+    const val SIDE_LEFT = "left"
+
+    fun mode(): String {
+        val raw = Prefs.read(PrefKeys.pageTurnMode)
+        return if (raw == MODE_LEFT || raw == MODE_OFF) raw else MODE_RIGHT
+    }
+
+    fun side(): String = if (mode() == MODE_LEFT) SIDE_LEFT else SIDE_RIGHT
 }
 
 object Prefs {

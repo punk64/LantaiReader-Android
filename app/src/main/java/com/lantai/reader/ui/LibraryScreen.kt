@@ -3,6 +3,9 @@ package com.lantai.reader.ui
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -75,6 +79,7 @@ import com.lantai.reader.model.LocalMeta
 import com.lantai.reader.model.STATE_READ
 import com.lantai.reader.model.STATE_READING
 import com.lantai.reader.model.STATE_UNREAD
+import com.lantai.reader.model.PageTurn
 import com.lantai.reader.model.SeriesCard
 import com.lantai.reader.model.Store
 import com.lantai.reader.net.SeriesCache
@@ -704,6 +709,41 @@ private class LibraryCtl(val scope: CoroutineScope) {
             return
         }
         scope.launch { refresh() }
+    }
+
+    var pagerDocked by mutableStateOf(true)
+    private var dockJob: Job? = null
+
+    fun pagerShouldShow(): Boolean = !loading && error.isEmpty() && !isEmptyList()
+
+    fun scheduleDock() {
+        dockJob?.cancel()
+        dockJob = scope.launch {
+            delay(2000)
+            pagerDocked = true
+        }
+    }
+
+    fun revealPager() {
+        dockJob?.cancel()
+        pagerDocked = false
+        scheduleDock()
+    }
+
+    fun turnPage(delta: Int, scrollToTop: () -> Unit = {}) {
+        val target = page + delta
+        if (target < 0 || target >= pageCount()) return
+        goto(target)
+        scrollToTop()
+        revealPager()
+    }
+
+    fun cyclePageSize(scrollToTop: () -> Unit = {}) {
+        val sizes = listOf(6, 12, 24)
+        val next = sizes[(sizes.indexOf(pageSize).let { if (it < 0) 0 else it + 1 }) % sizes.size]
+        applyPageSize(next)
+        scrollToTop()
+        revealPager()
     }
 
     fun pgNums(): List<Int> {
@@ -1851,6 +1891,111 @@ fun LibraryScreen(embedded: Boolean = false, focusTick: Int = 0) {
                 horizontalAlignment = Alignment.End
             ) {
                 MoreMenu(ctl, onScan = { folderPicker.launch(null) })
+            }
+        }
+
+        if (ctl.pagerShouldShow() && PageTurn.mode() != PageTurn.MODE_OFF) {
+            PagerOverlay(ctl, scroll)
+        }
+    }
+}
+
+@Composable
+private fun PagerOverlay(ctl: LibraryCtl, scroll: androidx.compose.foundation.ScrollState) {
+    val C = Tm.pal
+    val left = PageTurn.side() == PageTurn.SIDE_LEFT
+    val docked = ctl.pagerDocked
+    val shift by animateFloatAsState(
+        targetValue = if (docked) (if (left) -34f else 34f) else 0f,
+        animationSpec = tween(380, easing = FastOutSlowInEasing)
+    )
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (docked) 0f else 1f,
+        animationSpec = tween(380, easing = FastOutSlowInEasing)
+    )
+    val scope = rememberCoroutineScope()
+    val scrollTop = { scope.launch { scroll.scrollTo(0) }; Unit }
+    val reveal = { ctl.revealPager() }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .padding(vertical = 96.dp),
+        contentAlignment = if (left) Alignment.CenterStart else Alignment.CenterEnd
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (left) {
+                Box(
+                    Modifier
+                        .width(24.dp)
+                        .height(180.dp)
+                        .clickable { reveal() }
+                )
+            }
+            Column(
+                Modifier
+                    .offset(x = shift.dp)
+                    .width(46.dp)
+                    .height(if (docked) 40.dp else 178.dp)
+                    .clip(RoundedCornerShape(if (docked) 9.dp else 23.dp))
+                    .background(C.navGlass)
+                    .border(1.dp, C.navEdge, RoundedCornerShape(if (docked) 9.dp else 23.dp))
+                    .shadow(6.dp, RoundedCornerShape(if (docked) 9.dp else 23.dp))
+                    .clickable { reveal() },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceEvenly
+            ) {
+                if (!docked) {
+                    Column(
+                        Modifier.alpha(contentAlpha),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(17.dp))
+                                .clickable(enabled = ctl.page > 0 && !ctl.loading) {
+                                    ctl.turnPage(-1, scrollTop)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Glyph("back", 21.dp, if (ctl.page > 0) C.tx else C.tx4)
+                        }
+                        Text("${ctl.page + 1}", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = C.tx)
+                        Text("/${ctl.pageCount()}", fontSize = 10.sp, color = C.tx2)
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(17.dp))
+                                .clickable(enabled = ctl.page + 1 < ctl.pageCount() && !ctl.loading) {
+                                    ctl.turnPage(1, scrollTop)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Glyph("next", 21.dp, if (ctl.page + 1 < ctl.pageCount()) C.tx else C.tx4)
+                        }
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 13.dp).height(1.dp).background(C.line2))
+                        Box(
+                            Modifier
+                                .width(34.dp)
+                                .height(26.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(C.accBg)
+                                .clickable { ctl.cyclePageSize(scrollTop) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("${ctl.pageSize}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = C.acc)
+                        }
+                    }
+                }
+            }
+            if (!left) {
+                Box(
+                    Modifier
+                        .width(24.dp)
+                        .height(180.dp)
+                        .clickable { reveal() }
+                )
             }
         }
     }

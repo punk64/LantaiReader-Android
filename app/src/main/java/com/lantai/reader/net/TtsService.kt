@@ -1,6 +1,7 @@
 package com.lantai.reader.net
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -23,11 +24,16 @@ object TtsService {
     private class Mod(val speed: Float, val pitch: Float, val volume: Float, val gap: Int)
 
     private var tts: TextToSpeech? = null
+    private var creating = false
+    private var engineNames: List<String?> = emptyList()
+    private var engineIndex = 0
     private var ready = false
     private var items: List<String> = emptyList()
     private var mods: List<Mod> = emptyList()
     private var idx = 0
     private var total = 0
+    private var cum: LongArray = LongArray(0)
+    private var totalMsValue: Long = 0L
     private var speed = 1.0f
     private var gap = 200
     private var running = false
@@ -136,48 +142,84 @@ object TtsService {
             }
             return
         }
+        if (creating) return
+        creating = true
+        val names = ArrayList<String?>()
+        names.add(null)
         try {
-            tts = TextToSpeech(ctx) { status ->
-                ready = status == TextToSpeech.SUCCESS
-                if (ready) {
-                    tts?.language = Locale.CHINA
-                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                        override fun onStart(utteranceId: String?) {
-                        }
-
-                        override fun onDone(utteranceId: String?) {
-                            if (stopping || !running || paused) return
-                            advance()
-                        }
-
-                        @Deprecated("deprecated in API 21")
-                        override fun onError(utteranceId: String?) {
-                            fail()
-                        }
-
-                        override fun onError(utteranceId: String?, errorCode: Int) {
-                            fail()
-                        }
-                    })
-                    refreshTones()
-                    restoreTone()
-                    val list = ArrayList(pendingReady)
-                    pendingReady.clear()
-                    list.forEach { it(true) }
-                    pendingStart?.let { start(it, ctx) }
-                    pendingStart = null
-                } else {
-                    val list = ArrayList(pendingReady)
-                    pendingReady.clear()
-                    list.forEach { it(false) }
-                    push(JSONObject().put("type", "err").put("msg", t("引擎创建失败")).toString())
-                }
+            val intent = Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE)
+            for (ri in ctx.packageManager.queryIntentServices(intent, 0)) {
+                val pkg = ri.serviceInfo?.packageName
+                if (!pkg.isNullOrEmpty() && !names.contains(pkg)) names.add(pkg)
             }
         } catch (e: Throwable) {
+        }
+        engineNames = names
+        engineIndex = 0
+        openEngine(ctx)
+    }
+
+    private fun openEngine(ctx: Context) {
+        if (engineIndex >= engineNames.size) {
+            creating = false
+            ready = false
+            pendingStart = null
             val list = ArrayList(pendingReady)
             pendingReady.clear()
             list.forEach { it(false) }
             push(JSONObject().put("type", "err").put("msg", t("引擎创建失败")).toString())
+            return
+        }
+        val name = engineNames[engineIndex]
+        engineIndex += 1
+        val box = arrayOfNulls<TextToSpeech>(1)
+        val listener = TextToSpeech.OnInitListener { status ->
+            val eng = box[0]
+            if (status == TextToSpeech.SUCCESS && eng != null) {
+                creating = false
+                ready = true
+                tts = eng
+                eng.language = Locale.CHINA
+                eng.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                    }
+
+                    override fun onDone(utteranceId: String?) {
+                        if (stopping || !running || paused) return
+                        advance()
+                    }
+
+                    @Deprecated("deprecated in API 21")
+                    override fun onError(utteranceId: String?) {
+                        fail()
+                    }
+
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        fail()
+                    }
+                })
+                refreshTones()
+                restoreTone()
+                val list = ArrayList(pendingReady)
+                pendingReady.clear()
+                list.forEach { it(true) }
+                pendingStart?.let { start(it, ctx) }
+                pendingStart = null
+            } else {
+                if (eng != null) {
+                    try {
+                        eng.shutdown()
+                    } catch (e: Throwable) {
+                    }
+                }
+                openEngine(ctx)
+            }
+        }
+        try {
+            val eng = if (name == null) TextToSpeech(ctx, listener) else TextToSpeech(ctx, listener, name)
+            box[0] = eng
+        } catch (e: Throwable) {
+            openEngine(ctx)
         }
     }
 
@@ -202,6 +244,35 @@ object TtsService {
     }
 
     private fun modAt(i: Int): Mod = mods.getOrNull(i) ?: Mod(speed, 1.0f, 1.0f, gap)
+
+    private fun estMs(i: Int): Long {
+        val m = modAt(i)
+        val rate = if (m.speed > 0f) m.speed else 1f
+        return Math.round(items[i].length * 220.0 / rate) + m.gap.toLong()
+    }
+
+    private fun buildCum() {
+        cum = LongArray(items.size)
+        var acc = 0L
+        for (i in items.indices) {
+            cum[i] = acc
+            acc += estMs(i)
+        }
+        totalMsValue = acc
+    }
+
+    fun positionMs(): Long = if (idx in cum.indices) cum[idx] else 0L
+
+    fun totalMs(): Long = totalMsValue
+
+    fun seekMs(ms: Long) {
+        if (items.isEmpty() || ms <= 0) return
+        var target = 0
+        for (i in 1 until cum.size) {
+            if (cum[i] <= ms) target = i else break
+        }
+        seek(target)
+    }
 
     fun start(json: String, ctx: Context = LtApp.instance) {
         val body = J.parse(json)
@@ -229,6 +300,7 @@ object TtsService {
             gap = bodyGap
             items = list
             mods = bodyMods
+            buildCum()
             if (!paused) speakAt(idx)
             return
         }
@@ -242,6 +314,7 @@ object TtsService {
         total = list.size
         speed = bodySpeed
         gap = bodyGap
+        buildCum()
         idx = J.num(body, "from").coerceIn(0, total - 1)
         paused = false
         running = true
@@ -268,7 +341,11 @@ object TtsService {
         engine.setPitch(mod.pitch)
         val params = android.os.Bundle()
         params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, if (ducked) 0.25f else mod.volume)
-        engine.speak(items[i], TextToSpeech.QUEUE_FLUSH, params, "lt-$i")
+        val spoke = engine.speak(items[i], TextToSpeech.QUEUE_FLUSH, params, "lt-$i")
+        if (spoke == TextToSpeech.ERROR) {
+            fail()
+            return
+        }
         TtsForegroundService.start(LtApp.instance, title, sub)
         push(JSONObject().put("type", "start").put("idx", i).put("total", total).toString())
         publish()
@@ -391,6 +468,8 @@ object TtsService {
         abandonFocus(LtApp.instance)
         items = emptyList()
         mods = emptyList()
+        cum = LongArray(0)
+        totalMsValue = 0L
         idx = 0
         TtsForegroundService.stop(LtApp.instance)
         try {
@@ -427,7 +506,9 @@ object TtsService {
         engine.setPitch(p)
         val params = android.os.Bundle()
         params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, v)
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "lt-once")
+        if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, "lt-once") == TextToSpeech.ERROR) {
+            push(JSONObject().put("type", "err").put("msg", t("播报失败")).toString())
+        }
     }
 
     fun voicesJson(): String {

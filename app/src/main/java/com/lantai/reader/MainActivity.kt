@@ -37,6 +37,10 @@ import com.lantai.reader.common.Lang
 import com.lantai.reader.components.CoverCache
 import com.lantai.reader.common.Tm
 import com.lantai.reader.common.t
+import com.lantai.reader.data.offlineDb
+import com.lantai.reader.local.LocalBookSource
+import com.lantai.reader.local.LocalMetas
+import com.lantai.reader.local.LocalStore
 import com.lantai.reader.model.PrefKeys
 import com.lantai.reader.model.Prefs
 import com.lantai.reader.model.ServerProfiles
@@ -45,13 +49,17 @@ import com.lantai.reader.ui.LoginScreen
 import com.lantai.reader.ui.MainShell
 import com.lantai.reader.ui.Nav
 import com.lantai.reader.ui.NavLayer
+import com.lantai.reader.net.AutoSwitch
+import com.lantai.reader.net.OfflineDownloader
 import com.lantai.reader.net.SeriesCache
 import com.lantai.reader.net.TtsService
 import com.lantai.reader.net.ProgressOutbox
+import com.lantai.reader.net.offlineCache
 import com.lantai.reader.net.readingTracker
 import com.lantai.reader.reader.ReadingWebHost
 import com.lantai.reader.ui.Route
 import com.lantai.reader.ui.TtsBar
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -83,8 +91,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private suspend fun boot() {
+        val key = ServerProfiles.activeKey()
+        offlineDb.setServer(key)
+        offlineCache.setServer(key)
+        offlineDb.init(this)
         readingTracker.init()
         readingTracker.attach(Store.session)
+        offlineCache.init(this)
+        LocalMetas.init()
+        OfflineDownloader.attach(Store.session)
+        restoreLocal()
         val restored = try {
             Store.restore()
         } catch (e: Throwable) {
@@ -93,7 +109,36 @@ class MainActivity : ComponentActivity() {
         Store.phase = if (restored) "home" else "login"
         if (restored) {
             try {
+                OfflineDownloader.reset()
                 flushPending()
+                AutoSwitch.start()
+                warmLibrary()
+            } catch (e: Throwable) {
+            }
+        }
+    }
+
+    private suspend fun restoreLocal() {
+        try {
+            val local = LocalStore.restore()
+            Store.localRoot = local.root
+            Store.localRootStale = local.stale
+            Store.localBooks = local.books
+            Store.localMetas = local.metas
+            Store.localMissing = local.missing
+            LocalBookSource.setMetas(local.metas)
+        } catch (e: Throwable) {
+        }
+    }
+
+    private fun warmLibrary() {
+        lifecycleScope.launch {
+            delay(500)
+            val key = SeriesCache.keyOf(0, 12, "metadata.titleSort,asc")
+            if (SeriesCache.get(key) != null) return@launch
+            try {
+                val page = Store.api.seriesPage(0, 12, "metadata.titleSort,asc")
+                SeriesCache.put(key, page)
             } catch (e: Throwable) {
             }
         }

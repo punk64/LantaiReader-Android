@@ -46,14 +46,20 @@ import com.lantai.reader.common.Glyph
 import com.lantai.reader.common.Lang
 import com.lantai.reader.common.Tm
 import com.lantai.reader.common.t
+import com.lantai.reader.common.tf
 import com.lantai.reader.model.Prefs
 import com.lantai.reader.model.ServerProfile
 import com.lantai.reader.model.ServerProfiles
 import com.lantai.reader.model.Store
+import com.lantai.reader.net.AutoSwitch
 import com.lantai.reader.ui.comp.Disp
 import com.lantai.reader.ui.comp.LtButton
 import com.lantai.reader.ui.comp.LtField
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.InetAddress
+import java.net.UnknownHostException
 
 @Composable
 fun LoginScreen() {
@@ -84,6 +90,24 @@ fun LoginScreen() {
         true
     }
 
+    suspend fun addresses(server: String): String = withContext(Dispatchers.IO) {
+        val body = server.trim().removePrefix("https://").removePrefix("http://")
+        val host = body.split("/")[0].split(":")[0]
+        if (host.isEmpty()) return@withContext t("地址为空")
+        try {
+            val list = InetAddress.getAllByName(host)
+            if (list.isEmpty()) return@withContext t("域名未解析出地址")
+            var v6 = 0
+            for (addr in list) {
+                if (addr.hostAddress?.contains(":") == true) v6 += 1
+            }
+            val text = tf("解析 {0} 个地址，其中 IPv6 {1} 个", listOf("${list.size}", "$v6"))
+            if (v6 == list.size) "$text · ${t("该域名只有 IPv6 地址")}" else text
+        } catch (e: Throwable) {
+            t("系统解析器无结果")
+        }
+    }
+
     fun submit() {
         if (busy) return
         error = ""
@@ -99,11 +123,16 @@ fun LoginScreen() {
         scope.launch {
             try {
                 Store.login(server, account.trim(), password)
+                AutoSwitch.start()
                 password = ""
                 Store.phase = "home"
             } catch (e: Throwable) {
                 val message = e.message ?: ""
-                error = if (message.isNotEmpty()) message else t("连接失败")
+                var text = if (message.isNotEmpty()) message else t("连接失败")
+                if (e is UnknownHostException || e.cause is UnknownHostException) {
+                    text = "$text · ${addresses(server)}"
+                }
+                error = text
             } finally {
                 busy = false
             }

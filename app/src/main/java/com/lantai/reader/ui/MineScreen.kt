@@ -57,6 +57,7 @@ import com.lantai.reader.common.t
 import com.lantai.reader.data.offlineDb
 import com.lantai.reader.model.BookQuery
 import com.lantai.reader.model.PrefKeys
+import com.lantai.reader.model.PageTurn
 import com.lantai.reader.model.Prefs
 import com.lantai.reader.model.Store
 import com.lantai.reader.net.AutoSwitch
@@ -599,6 +600,7 @@ fun MineScreen(onOpenTab: (Int) -> Unit = {}) {
     var aboutOpen by remember { mutableStateOf(false) }
     var themeOpen by remember { mutableStateOf(false) }
     var langOpen by remember { mutableStateOf(false) }
+    var pageTurnOpen by remember { mutableStateOf(false) }
     var logoutOpen by remember { mutableStateOf(false) }
     var updateOpen by remember { mutableStateOf<UpdateResult?>(null) }
     val version = BuildConfig.VERSION_NAME
@@ -718,6 +720,17 @@ fun MineScreen(onOpenTab: (Int) -> Unit = {}) {
                     right = langText,
                     onTap = { langOpen = true }
                 )
+                NavRow(
+                    glyph = "settings",
+                    title = t("书库翻页习惯"),
+                    sub = t("书库悬浮翻页按钮的左右侧与开关"),
+                    right = when (PageTurn.mode()) {
+                        PageTurn.MODE_LEFT -> t("左手模式")
+                        PageTurn.MODE_OFF -> t("关闭")
+                        else -> t("右手模式")
+                    },
+                    onTap = { pageTurnOpen = true }
+                )
                 ToggleRow(
                     glyph = "wifiOff",
                     title = t("仅 WiFi 下载"),
@@ -835,6 +848,23 @@ fun MineScreen(onOpenTab: (Int) -> Unit = {}) {
                 langOpen = false
             },
             onDismiss = { langOpen = false }
+        )
+    }
+
+    if (pageTurnOpen) {
+        PickDialog(
+            title = t("书库翻页习惯"),
+            options = listOf(t("右手模式"), t("左手模式"), t("关闭")),
+            onPick = {
+                Prefs.write(PrefKeys.pageTurnMode, when (it) {
+                    1 -> PageTurn.MODE_LEFT
+                    2 -> PageTurn.MODE_OFF
+                    else -> PageTurn.MODE_RIGHT
+                })
+                Store.bumpUi()
+                pageTurnOpen = false
+            },
+            onDismiss = { pageTurnOpen = false }
         )
     }
 
