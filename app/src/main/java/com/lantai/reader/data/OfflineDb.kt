@@ -21,6 +21,7 @@ data class ReadingRow(
     val mode: String = "read",
     val state: String = "",
     val retry: Int = 0,
+    val incognito: Boolean = false,
     val at: Long = 0L
 )
 
@@ -108,6 +109,7 @@ private const val CREATE_READING = """CREATE TABLE IF NOT EXISTS READING_SESSION
   mode TEXT DEFAULT 'read',
   state TEXT,
   retry INTEGER,
+  incognito INTEGER DEFAULT 0,
   at INTEGER,
   PRIMARY KEY (server, client_id)
 )"""
@@ -244,6 +246,7 @@ class OfflineDb {
         if (columns.isEmpty()) return
         try {
             if (!columns.contains("mode")) d.execSQL("ALTER TABLE READING_SESSION ADD COLUMN mode TEXT DEFAULT 'read'")
+            if (!columns.contains("incognito")) d.execSQL("ALTER TABLE READING_SESSION ADD COLUMN incognito INTEGER DEFAULT 0")
         } catch (e: Throwable) {
         }
     }
@@ -458,6 +461,7 @@ class OfflineDb {
         v.put("mode", row.mode)
         v.put("state", row.state)
         v.put("retry", row.retry)
+        v.put("incognito", if (row.incognito) 1 else 0)
         v.put("at", row.at)
         try {
             d.insertWithOnConflict("READING_SESSION", null, v, SQLiteDatabase.CONFLICT_REPLACE)
@@ -469,7 +473,7 @@ class OfflineDb {
         val d = db() ?: return@withContext null
         try {
             d.rawQuery(
-                "SELECT client_id,book_id,started_at,ended_at,duration_ms,start_page,last_page,pages_read,mode,state,retry,at " +
+                "SELECT client_id,book_id,started_at,ended_at,duration_ms,start_page,last_page,pages_read,mode,state,retry,at,incognito " +
                     "FROM READING_SESSION WHERE server=? AND mode=? AND state='open' ORDER BY at DESC LIMIT 1",
                 arrayOf(server, mode)
             ).use { c -> if (c.moveToNext()) readingOf(c) else null }
@@ -483,7 +487,7 @@ class OfflineDb {
         val out = ArrayList<ReadingRow>()
         try {
             d.rawQuery(
-                "SELECT client_id,book_id,started_at,ended_at,duration_ms,start_page,last_page,pages_read,mode,state,retry,at " +
+                "SELECT client_id,book_id,started_at,ended_at,duration_ms,start_page,last_page,pages_read,mode,state,retry,at,incognito " +
                     "FROM READING_SESSION WHERE server=? AND state='pending' ORDER BY at ASC LIMIT $limit",
                 arrayOf(server)
             ).use { c -> while (c.moveToNext()) out.add(readingOf(c)) }
@@ -666,6 +670,7 @@ class OfflineDb {
         mode = c.getString(8).takeUnless { it.isNullOrEmpty() } ?: "read",
         state = c.getString(9) ?: "",
         retry = c.getInt(10),
+        incognito = c.getInt(12) != 0,
         at = c.getLong(11)
     )
 }

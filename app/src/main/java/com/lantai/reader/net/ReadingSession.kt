@@ -117,6 +117,7 @@ class ReadingSession {
             slot.startPage = previous.startPage
             slot.activeMs = previous.durationMs
             slot.lastPage = if (previous.lastPage > page) previous.lastPage else page
+            slot.incognito = previous.incognito
         } else {
             slot.clientId = UUID.randomUUID().toString()
             slot.startedAt = iso(now)
@@ -227,7 +228,8 @@ class ReadingSession {
             } catch (e: Throwable) {
             }
             if (!settled) {
-                val body = JSONObject().put("bookId", book).put("deviceId", deviceId).put("mode", slot.mode).toString()
+                val body = JSONObject().put("bookId", book).put("deviceId", deviceId).put("mode", slot.mode)
+                    .put("endedAt", iso(System.currentTimeMillis())).toString()
                 try {
                     val status = current.sendJson("POST", "/api/lantai/v1/reading/stop", body, slot.incognito)
                     settled = status in 200..299 || missingBook(status)
@@ -316,6 +318,7 @@ class ReadingSession {
                     .put("pagesRead", row.pagesRead)
                     .put("client", CLIENT)
                     .put("mode", if (row.mode.isEmpty()) MODE_READ else row.mode)
+                    .put("incognito", row.incognito)
             )
         }
         val body = JSONObject()
@@ -436,6 +439,7 @@ class ReadingSession {
             mode = slot.mode,
             state = state,
             retry = 0,
+            incognito = slot.incognito,
             at = System.currentTimeMillis()
         )
         try {
@@ -452,6 +456,7 @@ class ReadingSession {
         .put("client", CLIENT)
         .put("mode", slot.mode)
         .put("elapsedMs", slot.activeMs)
+        .put("startedAt", slot.startedAt)
 
     private fun beat(slot: Slot) {
         if (slot.clientId.isEmpty()) return

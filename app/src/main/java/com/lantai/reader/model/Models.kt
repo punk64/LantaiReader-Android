@@ -5,6 +5,7 @@ import com.lantai.reader.common.t
 import org.json.JSONObject
 
 const val PROFILE_EPUB = "EPUB"
+const val PROFILE_TXT = "TXT"
 const val PROFILE_DIVINA = "DIVINA"
 const val PROFILE_PDF = "PDF"
 const val PROFILE_IMAGE = "IMAGE"
@@ -63,23 +64,62 @@ data class ChapterPage(
     val items: List<ChapterItem> = emptyList()
 )
 
+data class HourStat(
+    val hour: Int = 0,
+    val durationMs: Long = 0L,
+    val readDurationMs: Long = 0L,
+    val listenDurationMs: Long = 0L,
+    val days: Int = 0,
+    val avgDurationMs: Long = 0L
+)
+
 data class DayStat(
     val date: String = "",
     val durationMs: Long = 0L,
     val readDurationMs: Long = 0L,
     val listenDurationMs: Long = 0L,
     val pagesRead: Int = 0,
-    val sessionCount: Int = 0
+    val readPagesRead: Int = 0,
+    val listenPagesRead: Int = 0,
+    val sessionCount: Int = 0,
+    val readSessionCount: Int = 0,
+    val listenSessionCount: Int = 0
 )
 
 data class BookStat(
     val bookId: String = "",
+    val bookName: String = "",
+    val seriesId: String = "",
+    val libraryId: String = "",
+    val pageCount: Int = 0,
     val durationMs: Long = 0L,
     val readDurationMs: Long = 0L,
     val listenDurationMs: Long = 0L,
     val pagesRead: Int = 0,
+    val readPagesRead: Int = 0,
+    val listenPagesRead: Int = 0,
     val sessionCount: Int = 0,
+    val readSessionCount: Int = 0,
+    val listenSessionCount: Int = 0,
     val lastReadAt: String = ""
+)
+
+data class BookReadingStats(
+    val bookId: String = "",
+    val bookName: String = "",
+    val from: String = "",
+    val to: String = "",
+    val totalDurationMs: Long = 0L,
+    val readDurationMs: Long = 0L,
+    val listenDurationMs: Long = 0L,
+    val totalPagesRead: Int = 0,
+    val readPagesRead: Int = 0,
+    val listenPagesRead: Int = 0,
+    val sessionCount: Int = 0,
+    val readSessionCount: Int = 0,
+    val listenSessionCount: Int = 0,
+    val lastReadAt: String = "",
+    val days: List<DayStat> = emptyList()
 )
 
 data class ReadingStats(
@@ -89,10 +129,17 @@ data class ReadingStats(
     val totalReadDurationMs: Long = 0L,
     val totalListenDurationMs: Long = 0L,
     val totalPagesRead: Int = 0,
+    val readPagesRead: Int = 0,
+    val listenPagesRead: Int = 0,
     val sessionCount: Int = 0,
+    val readSessionCount: Int = 0,
+    val listenSessionCount: Int = 0,
     val bookCount: Int = 0,
+    val readBookCount: Int = 0,
+    val listenBookCount: Int = 0,
     val books: List<BookStat> = emptyList(),
-    val days: List<DayStat> = emptyList()
+    val days: List<DayStat> = emptyList(),
+    val hours: List<HourStat> = emptyList()
 )
 
 data class ReadListRef(val id: String = "", val name: String = "")
@@ -229,7 +276,7 @@ fun profileLabel(profile: String, status: String = ""): String {
     }
 }
 
-fun isEbook(profile: String): Boolean = profile == PROFILE_EPUB
+fun isEbook(profile: String): Boolean = profile == PROFILE_EPUB || profile == PROFILE_TXT
 
 fun isComic(profile: String): Boolean = profile == PROFILE_DIVINA || profile == PROFILE_IMAGE
 
@@ -380,26 +427,48 @@ object ChapterMapper {
 }
 
 object StatsMapper {
+    private fun dayOf(it: JSONObject): DayStat = DayStat(
+        date = J.str(it, "date"),
+        durationMs = J.lnum(it, "durationMs"),
+        readDurationMs = J.lnum(it, "readDurationMs"),
+        listenDurationMs = J.lnum(it, "listenDurationMs"),
+        pagesRead = J.num(it, "pagesRead"),
+        readPagesRead = J.num(it, "readPagesRead"),
+        listenPagesRead = J.num(it, "listenPagesRead"),
+        sessionCount = J.num(it, "sessionCount"),
+        readSessionCount = J.num(it, "readSessionCount"),
+        listenSessionCount = J.num(it, "listenSessionCount")
+    )
+
     fun fromDto(m: JSONObject): ReadingStats {
         val books = J.objList(m, "books").map {
             BookStat(
                 bookId = J.str(it, "bookId"),
+                bookName = J.str(it, "bookName"),
+                seriesId = J.str(it, "seriesId"),
+                libraryId = J.str(it, "libraryId"),
+                pageCount = J.num(it, "pageCount"),
                 durationMs = J.lnum(it, "durationMs"),
                 readDurationMs = J.lnum(it, "readDurationMs"),
                 listenDurationMs = J.lnum(it, "listenDurationMs"),
                 pagesRead = J.num(it, "pagesRead"),
+                readPagesRead = J.num(it, "readPagesRead"),
+                listenPagesRead = J.num(it, "listenPagesRead"),
                 sessionCount = J.num(it, "sessionCount"),
+                readSessionCount = J.num(it, "readSessionCount"),
+                listenSessionCount = J.num(it, "listenSessionCount"),
                 lastReadAt = J.str(it, "lastReadAt")
             )
         }
-        val days = J.objList(m, "days").map {
-            DayStat(
-                date = J.str(it, "date"),
+        val days = J.objList(m, "days").map { dayOf(it) }
+        val hours = J.objList(m, "hours").map {
+            HourStat(
+                hour = J.num(it, "hour"),
                 durationMs = J.lnum(it, "durationMs"),
                 readDurationMs = J.lnum(it, "readDurationMs"),
                 listenDurationMs = J.lnum(it, "listenDurationMs"),
-                pagesRead = J.num(it, "pagesRead"),
-                sessionCount = J.num(it, "sessionCount")
+                days = J.num(it, "days"),
+                avgDurationMs = J.lnum(it, "avgDurationMs")
             )
         }
         return ReadingStats(
@@ -409,12 +478,37 @@ object StatsMapper {
             totalReadDurationMs = J.lnum(m, "totalReadDurationMs"),
             totalListenDurationMs = J.lnum(m, "totalListenDurationMs"),
             totalPagesRead = J.num(m, "totalPagesRead"),
+            readPagesRead = J.num(m, "readPagesRead"),
+            listenPagesRead = J.num(m, "listenPagesRead"),
             sessionCount = J.num(m, "sessionCount"),
+            readSessionCount = J.num(m, "readSessionCount"),
+            listenSessionCount = J.num(m, "listenSessionCount"),
             bookCount = J.num(m, "bookCount"),
+            readBookCount = J.num(m, "readBookCount"),
+            listenBookCount = J.num(m, "listenBookCount"),
             books = books,
-            days = days
+            days = days,
+            hours = hours
         )
     }
+
+    fun bookFromDto(m: JSONObject): BookReadingStats = BookReadingStats(
+        bookId = J.str(m, "bookId"),
+        bookName = J.str(m, "bookName"),
+        from = J.str(m, "from"),
+        to = J.str(m, "to"),
+        totalDurationMs = J.lnum(m, "totalDurationMs"),
+        readDurationMs = J.lnum(m, "readDurationMs"),
+        listenDurationMs = J.lnum(m, "listenDurationMs"),
+        totalPagesRead = J.num(m, "totalPagesRead"),
+        readPagesRead = J.num(m, "readPagesRead"),
+        listenPagesRead = J.num(m, "listenPagesRead"),
+        sessionCount = J.num(m, "sessionCount"),
+        readSessionCount = J.num(m, "readSessionCount"),
+        listenSessionCount = J.num(m, "listenSessionCount"),
+        lastReadAt = J.str(m, "lastReadAt"),
+        days = J.objList(m, "days").map { dayOf(it) }
+    )
 
     fun bookOf(stats: ReadingStats, bookId: String): BookStat? = stats.books.firstOrNull { it.bookId == bookId }
 }

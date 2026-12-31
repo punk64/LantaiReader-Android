@@ -1,8 +1,8 @@
 # 兰台阅读 · 安卓端
 
-Android 原生客户端（`com.lantai.reader`），Kotlin + Jetpack Compose。与鸿蒙端功能对齐的移植版本：书库、系列、详情、EPUB / 漫画 / 本机书阅读、离线下载、朗读、标注、统计共 17 屏，全部接兰台 Lantai 后端真实数据。
+Android 原生客户端（`com.lantai.reader`），Kotlin + Jetpack Compose。当前 **0.1.0**（`versionCode 1000100`）。与鸿蒙端功能对齐的移植版本：书库、系列、详情、EPUB / 漫画 / 本机书阅读、离线下载、朗读、标注、统计共 17 屏，全部接兰台 Lantai 后端真实数据。
 
-- 代码 73 个 `.kt` / 约 22,000 行；release 包约 10.5 MB
+- 代码 75 个 `.kt` / 约 27,300 行；release 包约 10.6 MB
 - 出包脚本 `release.py` / `release_android.py` 在主仓根目录，不在本仓库
 - 版本真源是 `app/build.gradle.kts` 的 `versionName` / `versionCode`
 

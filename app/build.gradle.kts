@@ -20,8 +20,8 @@ android {
         applicationId = "com.lantai.reader"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1000019
-        versionName = "0.0.19"
+        versionCode = 1000100
+        versionName = "0.1.0"
     }
 
     signingConfigs {

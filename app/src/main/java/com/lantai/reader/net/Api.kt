@@ -9,6 +9,7 @@ import com.lantai.reader.model.BookItem
 import com.lantai.reader.model.BookMapper
 import com.lantai.reader.model.BookPage
 import com.lantai.reader.model.BookQuery
+import com.lantai.reader.model.BookReadingStats
 import com.lantai.reader.model.CatalogFacets
 import com.lantai.reader.model.ChapterMapper
 import com.lantai.reader.model.FacetValue
@@ -296,10 +297,17 @@ class LantaiApi(private val session: LtSession) {
         )
     }
 
-    suspend fun readingStats(): ReadingStats {
-        val res = session.fetch("/api/lantai/v1/reading/stats")
+    suspend fun readingStats(from: String = "", to: String = ""): ReadingStats {
+        val query = if (from.isNotEmpty() && to.isNotEmpty()) "?from=${enc(from)}&to=${enc(to)}" else ""
+        val res = session.fetch("/api/lantai/v1/reading/stats$query")
         expect(res, t("阅读统计"))
         return StatsMapper.fromDto(J.parse(session.decodeText(res.bytes)))
+    }
+
+    suspend fun bookReadingStats(id: String): BookReadingStats {
+        val res = session.fetch("/api/lantai/v1/reading/books/${enc(id)}")
+        expect(res, t("阅读统计"))
+        return StatsMapper.bookFromDto(J.parse(session.decodeText(res.bytes)))
     }
 
     suspend fun readlistsOfBook(id: String): List<ReadListRef> {

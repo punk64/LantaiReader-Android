@@ -57,14 +57,14 @@ import com.lantai.reader.common.t
 import com.lantai.reader.common.tf
 import com.lantai.reader.data.offlineDb
 import com.lantai.reader.model.BookItem
-import com.lantai.reader.model.BookStat
+import com.lantai.reader.model.BookReadingStats
 import com.lantai.reader.model.ChapterItem
+import com.lantai.reader.model.DayStat
 import com.lantai.reader.model.MEDIA_ERROR
 import com.lantai.reader.model.STATE_READ
 import com.lantai.reader.model.STATE_READING
 import com.lantai.reader.model.STATE_UNREAD
 import com.lantai.reader.model.ReadListRef
-import com.lantai.reader.model.ReadingStats
 import com.lantai.reader.model.Store
 import com.lantai.reader.model.isEbook
 import com.lantai.reader.model.profileLabel
@@ -96,16 +96,13 @@ private fun charsLabel(count: Int): String {
     return t("${String.format(Locale.US, "%.1f", count / 1000.0)} 千字")
 }
 
-private fun emptyStats(): ReadingStats = ReadingStats()
-
 private class DetailCtl(val scope: CoroutineScope) {
     var book by mutableStateOf(BookItem())
     var loading by mutableStateOf(true)
     var error by mutableStateOf("")
     var chapters by mutableStateOf<List<ChapterItem>>(emptyList())
     var chapterTotal by mutableStateOf(0)
-    var stats by mutableStateOf(emptyStats())
-    var bookStat by mutableStateOf<BookStat?>(null)
+    var bookStat by mutableStateOf<BookReadingStats?>(null)
     var readlists by mutableStateOf<List<ReadListRef>>(emptyList())
     var showInfo by mutableStateOf(false)
     var showSummary by mutableStateOf(false)
@@ -304,11 +301,8 @@ private class DetailCtl(val scope: CoroutineScope) {
             chapterTotal = 0
         }
         try {
-            val result = Store.api.readingStats()
-            stats = result
-            bookStat = result.books.firstOrNull { it.bookId == id }
+            bookStat = Store.api.bookReadingStats(id)
         } catch (e: Throwable) {
-            stats = emptyStats()
             bookStat = null
         }
         try {
@@ -447,7 +441,7 @@ private class DetailCtl(val scope: CoroutineScope) {
         return "${readStateLabel()} · $pages"
     }
 
-    fun durationValue(): String = bookStat?.let { F.shortDuration(it.durationMs) } ?: "—"
+    fun durationValue(): String = bookStat?.let { F.shortDuration(it.totalDurationMs) } ?: "—"
 
     fun recentValue(): String {
         val stat = bookStat ?: return "—"
@@ -455,7 +449,7 @@ private class DetailCtl(val scope: CoroutineScope) {
         return F.ago(stat.lastReadAt)
     }
 
-    fun pagesReadValue(): String = bookStat?.let { "${it.pagesRead}" } ?: "—"
+    fun pagesReadValue(): String = bookStat?.let { "${it.totalPagesRead}" } ?: "—"
 
     fun sessionValue(): String = bookStat?.let { "${it.sessionCount}" } ?: "—"
 
@@ -519,9 +513,11 @@ private class DetailCtl(val scope: CoroutineScope) {
         tocPage = 0
     }
 
+    fun statDays(): List<DayStat> = bookStat?.days ?: emptyList()
+
     fun peak(): Long {
         var peak = 1L
-        for (day in stats.days) {
+        for (day in statDays()) {
             if (day.durationMs > peak) peak = day.durationMs
         }
         return peak
@@ -1107,21 +1103,21 @@ private fun StatCard(ctl: DetailCtl, marks: Int) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            if (ctl.bookStat != null && ctl.stats.days.isNotEmpty()) {
+            if (ctl.statDays().isNotEmpty()) {
                 val peak = ctl.peak()
                 Row(
                     Modifier.width(76.dp).height(20.dp),
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    ctl.stats.days.forEachIndexed { index, day ->
+                    ctl.statDays().forEachIndexed { index, day ->
                         val h = maxOf(3, Math.round(day.durationMs.toDouble() / peak * 20).toInt())
                         Box(
                             Modifier
                                 .weight(1f)
                                 .height(h.dp)
                                 .clip(RoundedCornerShape(1.dp))
-                                .background(if (index == ctl.stats.days.size - 1) C.acc2 else C.acc)
+                                .background(if (index == ctl.statDays().size - 1) C.acc2 else C.acc)
                         )
                     }
                 }
